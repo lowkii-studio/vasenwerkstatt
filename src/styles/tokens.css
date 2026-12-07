@@ -1,0 +1,44 @@
+/* Design-Tokens. Kontraste werden in tests/contrast.test.ts gerechnet. */
+:root {
+  /* Fläche: Papier */
+  --color-paper: #efe6d6;
+  --color-paper-raised: #f8f2e6;
+  --color-paper-sunk: #e4d8c2;
+  /* Tinte */
+  --color-ink: #2a2420;
+  --color-ink-muted: #5a4e44;
+  --color-accent: #8a3b1e;
+  --color-accent-hover: #6e2e17;
+  --color-on-accent: #fff8ec;
+  /* Linien und Grafik (≥ 3:1) */
+  --color-line: #7a6a58;
+  --color-focus: #1b4b7a;
+  /* Rückmeldung (nie nur Farbe: immer Symbol und Text) */
+  --color-error: #8f1d1d;
+  --color-ok: #2f5d2b;
+  --color-warn: #7a4a06;
+
+  --font-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+
+  /* Schriftgrößen: Grundschrift 1.125rem, nie unter 1rem */
+  --step-0: 1.125rem;
+  --step--1: 1rem;
+  --step-1: 1.35rem;
+  --step-2: 1.75rem;
+  --step-3: clamp(2rem, 1.2rem + 2.4vw, 2.75rem);
+  --step-4: clamp(2.5rem, 1.2rem + 4.5vw, 4rem);
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2.25rem;
+  --space-7: 3.5rem;
+
+  --target: 3rem; /* ≥ 48 px bei Standardschrift */
+  --radius: 0.5rem;
+  --stroke: 2px;
+}

@@ -1,0 +1,10 @@
+/* Impressum und Datenschutz: gleiche Schriften wie die Werkstatt, lokal geladen. */
+@font-face { font-family: 'Fraunces'; font-weight: 600; font-display: swap; src: url('fonts/fraunces-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Atkinson Hyperlegible Next'; font-weight: 400; font-display: swap; src: url('fonts/atkinson-hyperlegible-next-latin-400-normal.woff2') format('woff2'); }
+body { margin: 0; background: #efe6d6; color: #2a2420; font: 1.125rem/1.6 'Atkinson Hyperlegible Next', system-ui, sans-serif; }
+main { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; overflow-wrap: anywhere; }
+h1, h2 { font-family: 'Fraunces', Georgia, serif; line-height: 1.2; }
+h2 { font-size: 1.35rem; margin: 3rem 0 1rem; }
+a { color: #8a3b1e; }
+a:focus-visible { outline: 3px solid #1b4b7a; outline-offset: 2px; }
+.fuss { margin-top: 3rem; border-top: 2px solid #2a2420; padding-top: 1rem; }
