@@ -53,13 +53,17 @@ function frameOf(p: VaseParams, aspect: number): Frame {
 
 export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLElement) {
   toolbar.innerHTML = `
-    <button type="button" class="seg-btn tool" data-tool="grab" aria-pressed="true">${icon(iconHand)}Anfassen</button>
-    <button type="button" class="seg-btn tool" data-tool="twist" aria-pressed="false">${icon(iconTwist)}Drehen</button>
-    <button type="button" class="seg-btn tool" data-tool="draw" aria-pressed="false">${icon(iconPen)}Zeichnen</button>
+    <button type="button" class="seg-btn tool" data-tool="grab" aria-pressed="true" aria-describedby="help-grab">${icon(iconHand)}Anfassen</button>
+    <button type="button" class="seg-btn tool" data-tool="twist" aria-pressed="false" aria-describedby="help-twist">${icon(iconTwist)}Drehen</button>
+    <button type="button" class="seg-btn tool" data-tool="draw" aria-pressed="false" aria-describedby="help-draw">${icon(iconPen)}Zeichnen</button>
+    <span id="help-grab" hidden>Punkte der Profillinie ziehen oder mit den Pfeiltasten verschieben. Die Punkte folgen von oben nach unten.</span>
+    <span id="help-twist" hidden>Auf der Vase nach links oder rechts ziehen, um das Muster zu drehen. Ohne Ziehen: Regler Drehung in Schritt 4.</span>
+    <span id="help-draw" hidden>Die Form frei zeichnen, mit Maus, Stift oder Finger. Ohne Zeichnen: Vorlage wählen oder Punkte verschieben.</span>
   `;
   host.innerHTML = `
+<div class="guide" tabindex="0" role="group" aria-labelledby="guide-text"><p id="guide-text"></p></div>
 <label class="smooth" hidden>Glättung <span class="smooth-ends"><span>genau</span><input type="range" min="0.5" max="4" step="0.5" value="2"><span>ruhig</span></span></label>
-<figure class="stage-fig editor-fig" data-mode="grab" data-view="split">
+<figure class="stage-fig editor-fig" data-mode="grab" data-view="split" role="group" aria-label="Profil der Vase" aria-describedby="live editor-hint">
   <svg class="drawing" aria-hidden="true" focusable="false">
     <clipPath id="half-clip"><rect class="half-rect"/></clipPath>
     <line class="axis"/><line class="base-line"/>
@@ -82,6 +86,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
 </div>
 <div class="draw-actions" hidden><button type="button" class="btn btn-primary" data-draw="done">Übernehmen</button><button type="button" class="btn" data-draw="again">Neu zeichnen</button></div>
 <p class="editor-hint" id="editor-hint"></p>
+<p class="sr-only point-live" aria-live="polite"></p>
 <p class="sr-only" id="handle-help">Pfeil hoch und runter ändert die Höhe, Pfeil links und rechts die Breite. Mit Umschalt in größeren Schritten. Entf entfernt den Punkt, Plus fügt darüber einen neuen Punkt ein.</p>`;
 
   const svg = host.querySelector<SVGSVGElement>('svg.drawing')!;
@@ -203,12 +208,13 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     // Griffpunkte als echte Schaltflächen (Tastatur, Screenreader, ≥ 48 px Trefferfläche)
     const pts = p.profile;
     while (handlesEl.children.length < pts.length) addHandle(handlesEl.children.length);
-    while (handlesEl.children.length > pts.length) handlesEl.lastElementChild!.remove();
+    while (handlesEl.children.length > pts.length) handlesEl.firstElementChild!.remove();
     if (selected >= pts.length) selected = pts.length - 1;
     pts.forEach((pt, i) => {
-      const h = handlesEl.children[i] as HTMLElement;
+      const h = handle(i)!;
       h.style.left = pct(f.cx + pt.r, f.W); h.style.top = pct(f.base - pt.t * f.H, f.Ht);
-      h.setAttribute('aria-label', `Punkt ${i + 1} von ${pts.length}: Höhe ${r1(pt.t * p.H)} mm, Breite ${r1(pt.r * 2)} mm`);
+      const where = i === 0 ? ', Boden' : i === pts.length - 1 ? ', Rand' : '';
+      h.setAttribute('aria-label', `Punkt ${i + 1} von ${pts.length}${where}: Höhe ${r1(pt.t * p.H)} mm, Breite ${r1(pt.r * 2)} mm.${verdict(p, prof, i)}`);
       h.tabIndex = mode === 'grab' ? 0 : -1;
       h.classList.toggle('selected', i === selected);
       h.setAttribute('aria-pressed', String(i === selected));
@@ -244,6 +250,16 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     loupe.style.left = `${clamp(x, 4, innerWidth - w - 4)}px`; loupe.style.top = `${Math.max(room, y)}px`;
   }
 
+  /** Steilheit neben einem Punkt als Satz, für alle, die Farbe und Schraffur nicht sehen. */
+  function verdict(p: VaseParams, prof: ReturnType<typeof makeProfile>, i: number): string {
+    const from = p.profile[Math.max(0, i - 1)]!.t, to = p.profile[Math.min(p.profile.length - 1, i + 1)]!.t;
+    let slope = 0;
+    for (let k = 0; k <= 20; k++) { const t = from + ((to - from) * k) / 20; if (t * p.H > p.chamfer) slope = Math.max(slope, Math.abs(prof.eval(t).dr / p.H)); }
+    const deg = Math.round((Math.atan(slope) * 180) / Math.PI);
+    if (deg > OVERHANG_SUPPORT_DEG) return ` Hier zu steil, ${deg} Grad: Stützen nötig. Mit den Pfeiltasten änderbar.`;
+    return slope > OVERHANG_SLOPE ? ` Hier steil, ${deg} Grad: mit voller Kühlung druckbar.` : '';
+  }
+
   function applyView(v: View): void {
     view = v; fig.dataset.view = v;
     host.querySelectorAll<HTMLElement>('button[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
@@ -274,6 +290,8 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
       : m === 'draw'
         ? 'Zeichne auf der freien Fläche die Form der Vase von unten nach oben, mit Maus, Stift oder Finger. Die Linie wird geglättet (Regler) und um die Mittelachse gedreht. Fertig? Dann „Übernehmen“.'
         : `Ziehe die Punkte. ${add} ${del} Gestrichelt: steiler als 45°.`;
+    // Dieselben Texte als ein Block, den die Tab-Taste erreicht: vor den Punkten, sichtbar nur bei Fokus.
+    q('#guide-text').textContent = ['Anleitung.', q('#editor-hint').textContent, ...(m === 'grab' ? [q('#handle-help').textContent] : []), 'Ziehen auf der 3D-Seite dreht die Vase. Kippen und Zoomen geht in der Ansicht „Nur 3D-Modell“.'].join(' ');
   }
 
   // ---------- Punkte ----------
@@ -295,8 +313,9 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     h.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') { hoverIdx = i; hideGhost(); updateChip(); } });
     h.addEventListener('pointerleave', () => scheduleChipHide());
     h.addEventListener('dblclick', () => removeAt(i));
-    handlesEl.append(h);
+    handlesEl.prepend(h); // Seitenaufbau von oben nach unten: so lesen Screenreader und Tab-Taste
   }
+  const handle = (i: number) => handlesEl.children[handlesEl.children.length - 1 - i] as HTMLElement | undefined;
   function select(i: number): void { selected = i; render(); }
   function beginDrag(i: number, el: HTMLElement, pointerId: number): void {
     api.mark(); locked = frame(api.params()); drag = { i };
@@ -333,6 +352,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     clearTimeout(keyBurst); keyBurst = setTimeout(() => { keyBurst = undefined; render(); }, 700);
     api.set(pts, { record: false, structural: false });
     render();
+    q('.point-live').textContent = handle(i)?.getAttribute('aria-label') ?? '';
   }
 
   function insertAfter(i: number): void {
@@ -341,7 +361,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     if (p.profile.length >= PROFILE_POINTS_MAX) { api.say('Es sind höchstens 12 Punkte möglich.'); return; }
     const mid = (p.profile[i]!.t + p.profile[i + 1]!.t) / 2;
     if (!api.set(insertPointOnCurve(p.profile, mid), { record: true, structural: true })) return;
-    selected = i + 1; render(); (handlesEl.children[selected] as HTMLElement | undefined)?.focus();
+    selected = i + 1; render(); handle(selected)?.focus();
   }
 
   /** × am Punkt: bei Hover (Maus, Stift) oder Auswahl (Antippen, Tastatur); nie bei Boden und Rand. */
@@ -350,7 +370,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     const ok = !drag && !stroke && i > 0 && i < pts.length - 1 && pts.length > 2 && mode === 'grab';
     chip.hidden = !ok;
     if (!ok) return;
-    const h = handlesEl.children[i] as HTMLElement | undefined;
+    const h = handle(i);
     if (!h) { chip.hidden = true; return; }
     chip.style.left = h.style.left; chip.style.top = h.style.top;
     chip.setAttribute('aria-label', `Punkt ${i + 1} entfernen`);
@@ -391,7 +411,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     if (!(i > 0 && i < p.profile.length - 1 && p.profile.length > 2)) { api.say('Boden und Rand sind feste Punkte und lassen sich nicht entfernen.'); return; }
     api.set(p.profile.filter((_, j) => j !== i).map((x): ProfilePoint => ({ t: x.t, r: x.r })), { record: true, structural: true });
     selected = Math.max(0, i - 1); render();
-    (handlesEl.children[selected] as HTMLElement | undefined)?.focus();
+    handle(selected)?.focus();
   }
 
   // ---------- Linie anfassen (Punkt einfügen) ----------
@@ -412,7 +432,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
       render();
     } else api.mark();
     selected = idx; render();
-    const h = handlesEl.children[idx] as HTMLElement;
+    const h = handle(idx)!;
     h.focus(); locked = f; drag = { i: idx };
     try { h.setPointerCapture(e.pointerId); } catch { /* ignorieren */ }
     track(e); queueLoupe();
@@ -503,7 +523,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
   new ResizeObserver(() => { if (!locked) render(); }).observe(fig);
   setMode('grab');
   render();
-  return { sync: render, setMode: pick,
+  return { sync: render, setMode: pick, focusTop: () => { pick('grab'); handle(api.params().profile.length - 1)?.focus(); },
     /** 3D-Ansicht in die Zeichenfläche legen (unter die Griffpunkte). Ohne WebGL bleibt nur die Zeichnung. */
     mount: (el: HTMLElement | null, controls?: HTMLElement) => { if (el) { fig.insertBefore(el, q('.dim-h')); if (controls) fig.append(controls); } else { host.querySelector<HTMLElement>('.views')!.hidden = true; setView('draw'); } }, removeSelected: () => removeAt(selected), get drawing() { return mode === 'draw'; }, get holding() { return !!(drag || stroke || tw); }, get selected() { return selected; } };
 }

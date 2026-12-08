@@ -1,5 +1,5 @@
 // Profil r(t) in mm: kubische Hermite-Interpolation, Fritsch–Carlson mit Brodlie-Gewichtung (Plan 3.2).
-import { PROFILE_DT_MIN } from './constants';
+import { H_MAX, H_MIN, PROFILE_DT_MIN, R_MAX, R_MIN } from './constants';
 
 export interface ProfilePoint {
   t: number; // z / H, streng steigend, erster 0, letzter 1
@@ -112,4 +112,12 @@ export function insertPointOnCurve(points: readonly ProfilePoint[], tStar: numbe
 /** Breite ändern: alle r und m proportional (Form bleibt erhalten). */
 export function scaleWidth(points: readonly ProfilePoint[], factor: number): ProfilePoint[] {
   return points.map((p) => (p.m === undefined ? { t: p.t, r: p.r * factor } : { t: p.t, r: p.r * factor, m: p.m * factor }));
+}
+
+/** Höhe und Breite im selben Verhältnis ändern. Der Faktor wird begrenzt, damit alle Maße im erlaubten Bereich bleiben. */
+export function scaleBoth(H: number, points: readonly ProfilePoint[], factor: number): { H: number; profile: ProfilePoint[]; limited: boolean } {
+  const rs = points.map((p) => p.r);
+  const f = Math.min(Math.max(factor, H_MIN / H, R_MIN / Math.min(...rs)), H_MAX / H, R_MAX / Math.max(...rs));
+  const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)); // gegen Rundungsreste an den Grenzen
+  return { H: clamp(H * f, H_MIN, H_MAX), profile: scaleWidth(points, f).map((p) => ({ ...p, r: clamp(p.r, R_MIN, R_MAX) })), limited: Math.abs(f - factor) > 1e-9 };
 }

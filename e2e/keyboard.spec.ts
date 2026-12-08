@@ -112,3 +112,13 @@ test('Fenster bleibt in allen Ansichten und für andere Maße gleich groß', asy
   await page.waitForTimeout(600);
   expect(await size()).toEqual(start);
 });
+
+test('Proportional: Höhe und Breite ändern sich zusammen', async ({ page }) => {
+  await open(page);
+  const h = page.locator('#f-H'), w = page.locator('#f-width');
+  const [h0, w0] = [Number(await h.inputValue()), Number(await w.inputValue())];
+  await page.locator('input[name=ratio]').focus(); await page.keyboard.press('Space');
+  await h.focus(); for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowRight');
+  expect(Number(await h.inputValue())).toBe(h0 + 20);
+  expect(Number(await w.inputValue()) / w0).toBeCloseTo((h0 + 20) / h0, 1);
+});

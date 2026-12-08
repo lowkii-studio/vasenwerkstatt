@@ -111,14 +111,14 @@ select { width: 100%; }
   min-height: var(--target); min-width: var(--target); padding: 0 var(--space-2); font: 700 var(--step--1)/1.2 var(--font-sans);
   color: var(--color-ink); background: var(--color-paper-raised); border: var(--stroke) solid var(--color-ink); border-radius: var(--radius); cursor: pointer;
 }
-.btn:hover:not(:disabled) { background: var(--color-paper-sunk); }
+.btn:hover:not(:disabled):not([aria-disabled='true']) { background: var(--color-paper-sunk); }
 .btn:disabled { color: var(--color-ink-muted); border-color: var(--color-line); cursor: not-allowed; }
 .btn[aria-disabled='true'] { color: var(--color-ink-muted); border-style: dashed; cursor: not-allowed; }
 .btn-primary { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); }
 .btn-primary:hover:not(:disabled) { background: var(--color-accent-hover); }
 .btn-primary[aria-disabled='true'] { background: var(--color-paper-sunk); color: var(--color-ink-muted); border-color: var(--color-line); }
 .btn-quiet { border-color: transparent; background: transparent; padding: 0; }
-.btn-quiet:disabled { border-color: transparent; }
+.btn-quiet:disabled, .btn-quiet[aria-disabled='true'] { border-color: transparent; }
 .links { display: flex; flex-wrap: wrap; column-gap: var(--space-5); }
 .btn-link { border: 0; background: transparent; padding: 0; font-weight: 400; text-decoration: underline; text-underline-offset: 0.2em; }
 .btn-link:hover:not(:disabled) { background: transparent; color: var(--color-accent); }
@@ -145,6 +145,8 @@ select { width: 100%; }
 .chip-del .icon { width: 1.75rem; height: 1.75rem; padding: 0.2rem; border-radius: 50%; background: var(--color-error); color: var(--color-on-accent); border: 2px solid var(--color-paper-raised); }
 .editor-fig[data-mode='draw'] .ghost, .editor-fig[data-mode='twist'] .ghost { display: none; }
 .hit-line { cursor: cell; }
+.check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--target); }
+.check input { width: 1.5rem; height: 1.5rem; flex: none; accent-color: var(--color-accent); }
 .smooth { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); font-weight: 700; }
 .smooth[hidden] { display: none; }
 .smooth-ends { display: flex; align-items: center; gap: var(--space-2); font-weight: 400; }
@@ -290,3 +292,9 @@ input[type='text'] { width: 100%; max-width: 24rem; }
 .editor-fig[data-mode='draw'][data-blank='true'] .draw-prompt { display: flex; }
 .draw-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
 .draw-actions[hidden] { display: none; }
+
+/* Anleitung für Tastatur und Screenreader: erscheint nur bei Fokus, ohne das Layout zu verschieben. */
+#stage-draw { position: relative; }
+.guide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.guide:focus { z-index: 15; left: 0; right: 0; width: auto; height: auto; overflow: visible; clip-path: none; padding: var(--space-3); background: var(--color-paper-raised); border: var(--stroke) solid var(--color-ink); border-radius: var(--radius); }
+.guide p { margin: 0; }

@@ -6,7 +6,7 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 test('Lupe nur beim Finger', async ({ page }, info) => {
   await open(page);
-  const h = page.locator('.handle').nth(2);
+  const h = page.locator('.handle').nth(1); // zweiter von oben
   await h.scrollIntoViewIfNeeded();
   const b = (await h.boundingBox())!;
   const at = { clientX: b.x + b.width / 2, clientY: b.y + b.height / 2, pointerId: 7, bubbles: true };
@@ -31,7 +31,7 @@ test('Lupe nur beim Finger', async ({ page }, info) => {
 
 test('Keine automatische Korrektur, solange der Finger aufliegt', async ({ page }) => {
   await open(page);
-  const h = page.locator('.handle').nth(2);
+  const h = page.locator('.handle').nth(1); // zweiter von oben
   await h.scrollIntoViewIfNeeded();
   const b = (await h.boundingBox())!;
   const at = { clientX: b.x + b.width / 2, clientY: b.y + b.height / 2, pointerId: 7, pointerType: 'touch', bubbles: true };
@@ -47,7 +47,7 @@ test('Keine automatische Korrektur, solange der Finger aufliegt', async ({ page 
 
 test('Lupe springt nicht, wenn sich die Bewertung ändert', async ({ page }) => {
   await open(page);
-  const h = page.locator('.handle').nth(2);
+  const h = page.locator('.handle').nth(1); // zweiter von oben
   await h.scrollIntoViewIfNeeded();
   const b = (await h.boundingBox())!;
   const at = { clientX: b.x + b.width / 2, clientY: b.y + b.height / 2, pointerId: 7, pointerType: 'touch', bubbles: true };

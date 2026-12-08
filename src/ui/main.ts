@@ -12,7 +12,7 @@ import { ALPHA_MIN_DEG } from '../domain/constants';
 import type { VaseParams } from '../domain/params';
 import { fitPattern, relaxPattern, widenNeck } from '../domain/pattern-fit';
 import { parseParams } from '../domain/params';
-import { insertPointOnCurve, makeProfile, scaleWidth, type ProfilePoint } from '../domain/profile';
+import { insertPointOnCurve, makeProfile, scaleBoth, scaleWidth, type ProfilePoint } from '../domain/profile';
 import { widenFootToTarget } from '../domain/stability';
 import { makeSupportFree, stretchHeight } from '../domain/support-assist';
 import { exportThreeMF, slug } from '../domain/threemf';
@@ -58,6 +58,8 @@ let pIssues: PurposeIssue[] = [];
 /** Vorschläge, wenn der Fuß allein nicht reicht: Knöpfe „Breite auf X“ / „Höhe auf Y“. */
 let footHint: { widthMm?: number; heightMm?: number } | null = null;
 let fixTried: unknown = null;
+/** „Proportional“: Höhe und Breite ändern sich gemeinsam (nur für diese Sitzung). */
+let keepRatio = false;
 let fixTimer: ReturnType<typeof setTimeout> | undefined;
 let editor: ReturnType<typeof createEditor>;
 
@@ -87,6 +89,13 @@ function setField(p: VaseParams, k: string, v: number | string): VaseParams {
   const next = { ...p, [k]: Number(v) } as VaseParams;
   if (k === 'bottomLayers') next.chamfer = Math.min(next.chamfer, Math.round((next.bottomLayers - 1) * 0.2 * 10) / 10);
   return next;
+}
+
+/** Eingabe aus Regler oder Zahlenfeld. Automatische Vorschläge nutzen setField und ändern immer nur ein Maß. */
+function userField(p: VaseParams, k: string, v: number | string): { params: VaseParams; note: string } {
+  if (!keepRatio || (k !== 'H' && k !== 'width')) return { params: setField(p, k, v), note: '' };
+  const { limited, ...size } = scaleBoth(p.H, p.profile, Number(v) / (k === 'H' ? p.H : width(p)));
+  return { params: { ...p, ...size }, note: limited ? 'Weiter geht es im selben Verhältnis nicht: Höhe 20 bis 250 mm, Breite 10 bis 250 mm.' : '' };
 }
 
 /** Anzeigename: eigener Name (nur bei eigener Form), sonst Vorlagenname. */
@@ -144,6 +153,7 @@ function sheetHtml(): string {
 </section>
 <section class="step" aria-labelledby="h-2"><h2 id="h-2"><span class="num">3</span>Profil</h2>
   <p class="lead">Links in der Vorschau formst du die Vase: Wähle <strong>Zeichnen</strong> und ziehe die Linie von unten nach oben, mit Maus, Stift oder Finger. Danach <strong>Anfassen</strong>: Punkte ziehen, auf die Linie drücken für einen neuen Punkt. Die Linie wird einmal um die Mittelachse gedreht.</p>
+  <button type="button" class="btn" data-act="to-editor">Punkte in der Vorschau bearbeiten</button>
 </section>
 <section class="step" aria-labelledby="h-3"><h2 id="h-3"><span class="num">4</span>Muster &amp; Drehung</h2>
   <fieldset class="segs pats"><legend>Muster der Wand (Blick von oben)</legend>${patternPicker(p.pattern)}</fieldset>
@@ -152,6 +162,7 @@ function sheetHtml(): string {
 </section>
 <section class="step" aria-labelledby="h-4"><h2 id="h-4"><span class="num">5</span>Maße</h2>
   <p class="lead">Wände und Boden stellt die Werkstatt selbst ein: ${p.walls} Bahnen (${de(p.walls * 0.42, 2)} mm) und ${p.bottomLayers} Bodenschichten, so ist die Vase für Wasser ausgelegt.</p>
+  <label class="check"><input type="checkbox" name="ratio"${keepRatio ? ' checked' : ''}> Proportional: Höhe und Breite zusammen ändern</label>
   ${numField('H', 'Höhe', p.H, 20, 250, 1, 'mm')}
   ${numField('width', 'Breite an der weitesten Stelle', getField(p, 'width') as number, 20, 250, 1, 'mm')}
 </section>
@@ -175,7 +186,7 @@ function sheetHtml(): string {
 </section>
 <section class="step" aria-labelledby="h-7"><h2 id="h-7">Entwurf sichern &amp; teilen</h2>
   <p class="lead">Dein Entwurf liegt nur in diesem Link und in Dateien, die du selbst speicherst. Nichts bleibt im Browser, nichts wird verschickt.</p>
-  <div class="links"><button type="button" class="btn btn-link" data-act="copy-link">Link kopieren</button><button type="button" class="btn btn-link" data-act="save-draft">Als Datei sichern</button><label class="btn btn-link" for="draft-file">Datei laden</label><input type="file" id="draft-file" class="sr-only" accept=".json,application/json"></div>
+  <div class="links"><button type="button" class="btn btn-link" data-act="copy-link">Link kopieren</button><button type="button" class="btn btn-link" data-act="save-draft">Als Datei sichern</button><button type="button" class="btn btn-link" data-act="load-draft">Datei laden</button><input type="file" id="draft-file" hidden accept=".json,application/json"></div>
 </section>
 </div>`;
 }
@@ -184,7 +195,7 @@ function statusHtml(a: Analysis, p: VaseParams): string {
   const stand = a.stab.alpha >= ALPHA_MIN_DEG;
   const sup = a.support;
   const supText = sup === 'ohne-stuetzen' ? 'Ohne Stützen druckbar' : sup === 'grenzbereich' ? 'Ohne Stützen druckbar, volle Kühlung' : `Mit Baumstützen drucken (${de(a.maxBeta, 0)}°)`;
-  const chip = (ok: boolean | 'warn', text: string, detail = '') => `<li class="chip ${ok === true ? 'ok' : ok === 'warn' ? 'warn' : 'bad'}">${icon(ok === true ? iconOk : iconWarn)}<span><strong>${text}</strong>${detail ? `<small>${detail}</small>` : ''}</span></li>`;
+  const chip = (ok: boolean | 'warn', text: string, detail = '') => `<li class="chip ${ok === true ? 'ok' : ok === 'warn' ? 'warn' : 'bad'}">${icon(ok === true ? iconOk : iconWarn)}<span><strong>${text}<span class="sr-only">.</span></strong> ${detail ? `<small>${detail}</small>` : ''}</span></li>`;
   const items = [
     chip(stand, `${stand ? 'Steht sicher' : 'Kippt zu leicht'} · ${de(a.stab.alpha, 0)}°`,
       `Laut Berechnung, kritisch ist der ${a.stab.critical === 'gefüllt' ? 'gefüllte' : 'leere'} Zustand. Angenommen: Das Wasser bleibt beim Kippen waagerecht.`),
@@ -201,7 +212,7 @@ function statusHtml(a: Analysis, p: VaseParams): string {
   }
   if (sup !== 'ohne-stuetzen') fixes.push(`<button type="button" class="btn" data-act="fix-support">Für Druck ohne Stützen anpassen</button>`, `<button type="button" class="btn" data-act="fix-stretch">Höhe strecken</button>`);
   void p;
-  return `<ul class="chips">${items.join('')}</ul>${fixes.length ? `<div class="fixes">${fixes.join('')}</div>` : ''}`;
+  return `<ul class="chips" id="chips">${items.join('')}</ul>${fixes.length ? `<div class="fixes">${fixes.join('')}</div>` : ''}`;
 }
 
 function exportHtml(a: Analysis, p: VaseParams): string {
@@ -209,17 +220,17 @@ function exportHtml(a: Analysis, p: VaseParams): string {
   const mat = MATERIALS.find((m) => m.id === materialId)!;
   const grams = a.volumeCm3 * mat.density, meters = filamentMeters(grams, mat.density);
   const stuetzen = a.support === 'mit-stuetzen' ? 'Baumstützen (Tree) aktivieren' : 'aus';
-  return `<dl class="summary">
+  return `<div class="read"><dl class="summary">
 <div><dt>Außenmaße</dt><dd>${de(a.size[0], 0)} × ${de(a.size[1], 0)} × ${de(a.size[2], 0)} mm</dd></div>
 <div><dt>Fassungsvermögen</dt><dd>ca. ${de(a.capacityMl, 0)} ml (laut Berechnung)</dd></div>
 <div><dt>Filament</dt><dd>ca. ${de(grams, 0)} g, etwa ${de(meters, 1)} m (${mat.name}, 1,75 mm)</dd></div>
-</dl>
+</dl></div>
 <fieldset class="segs"><legend>Material</legend>${radio('material', MATERIALS.map((m) => ({ v: m.id, label: m.name })), materialId, 'seg')}</fieldset>
 <p class="warn-note">${icon(iconInfo)}<span>${purposeOf(purposeId).water === 'nein' ? `<strong>Dein Zweck braucht kein Wasser in der Vase:</strong> Setze die Pflanze im Einsatztopf hinein, dann ist keine Behandlung nötig. Soll doch Wasser hinein: ${esc(mat.short)}` : `<strong>${purposeOf(purposeId).water === 'ja' ? 'Dein Zweck braucht Wasser in der Vase' : 'Wasser'}:</strong> ${esc(mat.short)}`}</span></p>
 <details class="precise tips"${tipsOpen ? ' open' : ''}><summary>Was bei ${esc(mat.name)} zu tun ist</summary><ul class="settings">${mat.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>
 ${a.support === 'mit-stuetzen' ? `<p class="hint">Die Filamentmenge enthält keine Stützen. Wie viel Stützmaterial dazukommt, zeigt der Slicer nach dem Berechnen. Es hängt von der Art der Stützen ab (Baumstützen brauchen meist weniger als normale).</p>` : `<p class="hint">Ohne Stützen. Die Menge ist ohne Rand (Brim) und Reinigungsabfall gerechnet; der Slicer zeigt den genauen Wert.</p>`}
-<h3>Einstellungen in Bambu Studio</h3>
-<ul class="settings"><li>Wandlinien: ${p.walls}</li><li>Bodenschichten: ${p.bottomLayers} bei 0,20 mm Schichthöhe, ${Math.ceil(p.bottomLayers * 0.2 / 0.16)} bei 0,16 mm</li><li>Deckschichten: 4</li><li>Füllung: Standard lassen</li><li>Stützen: ${stuetzen}</li></ul>
+<div class="read"><h3>Einstellungen in Bambu Studio</h3>
+<ul class="settings"><li>Wandlinien: ${p.walls}</li><li>Bodenschichten: ${p.bottomLayers} bei 0,20 mm Schichthöhe, ${Math.ceil(p.bottomLayers * 0.2 / 0.16)} bei 0,16 mm</li><li>Deckschichten: 4</li><li>Füllung: Standard lassen</li><li>Stützen: ${stuetzen}</li></ul></div>
 <p class="warn-note">${icon(iconInfo)}<span>Gedruckte Gefäße sind nicht für Getränke oder Lebensmittel geeignet. Vor dem ersten Befüllen mit Blumenwasser auf Dichtheit testen.</span></p>
 <button type="button" class="btn btn-primary" data-act="export"${problems ? ' aria-disabled="true" aria-describedby="export-why"' : ''}>${icon(iconDownload)}3MF herunterladen</button>
 ${problems ? `<p id="export-why" class="hint">Der Export ist gesperrt, solange oben ein Problem steht.</p>` : ''}`;
@@ -248,7 +259,7 @@ let mini = false;
 function draw(): void {
   const { params: p } = store.cur;
   const tName = designName();
-  root.querySelector('#stage-label')!.textContent = `Vase ${tName}: ${de(p.H)} mm hoch, ${de(width(p))} mm breit, Muster ${PATTERNS.find((x) => x.kind === p.pattern.kind)!.name}, Drehung ${p.twistDeg}°.`;
+  root.querySelector('#stage-label')!.textContent = `Vase ${tName}: ${de(p.H)} mm hoch, ${de(width(p))} mm breit, Muster ${PATTERNS.find((x) => x.kind === p.pattern.kind)!.name}, Drehung ${p.twistDeg}°. Fasst ca. ${de(analysis.capacityMl, 0)} ml.`;
   root.querySelector('#stage-facts')!.innerHTML = `<li>${de(p.H)} mm hoch</li><li>${de(width(p))} mm breit</li><li>ca. ${de(analysis.capacityMl, 0)} ml</li>`;
   showColor();
   if (preview) { const r = preview.update(analysis.mesh, p.chamfer, root.querySelector('#stage-label')!.textContent!, COLORS.find((c) => c.id === colorId)!.hex); root.querySelector<HTMLElement>('#view3d-legend')!.hidden = !(r.flagged && analysis.support === 'mit-stuetzen'); }
@@ -257,8 +268,10 @@ function draw(): void {
   const ex = root.querySelector('#export-panel');
   if (ex) { ex.innerHTML = exportHtml(analysis, p); }
   root.querySelector('#notice')!.innerHTML = notice ? `<p>${esc(notice)}</p>` : '';
-  (root.querySelector('[data-act="undo"]') as HTMLButtonElement).disabled = !store.canUndo;
-  (root.querySelector('[data-act="redo"]') as HTMLButtonElement).disabled = !store.canRedo;
+  // aria-disabled statt disabled: bleibt per Tab erreichbar und wird als „abgeblendet“ angesagt.
+  root.querySelector('[data-act="undo"]')!.setAttribute('aria-disabled', String(!store.canUndo));
+  root.querySelector('[data-act="redo"]')!.setAttribute('aria-disabled', String(!store.canRedo));
+  labelGroups();
   if (keepFocus) root.querySelector<HTMLElement>(keepFocus)?.focus();
   const live = `${analysis.stab.alpha >= ALPHA_MIN_DEG ? 'Steht sicher' : 'Kippt zu leicht'}. ${analysis.support === 'mit-stuetzen' ? 'Mit Stützen drucken' : 'Ohne Stützen druckbar'}. ${analysis.walls.length ? analysis.walls.map((w) => w.message).join(' ') : ''}`;
   if (live !== lastLive) { lastLive = live; root.querySelector('#live')!.textContent = live; }
@@ -347,6 +360,7 @@ function autoFix(): void {
 function focusSelector(a: Element | null): string | null {
   if (!a || a === document.body) return null;
   if (a instanceof HTMLInputElement && a.type === 'radio') return `input[name="${a.name}"][value="${a.value}"]`;
+  if (a instanceof HTMLElement && /^(read|lead)-/.test(a.id)) return `#${a.id}`;
   if (a instanceof HTMLElement && a.dataset.k) return `${a.tagName.toLowerCase()}[data-k="${a.dataset.k}"]${a instanceof HTMLInputElement ? `[type="${a.type}"]` : ''}`;
   if (a.id) return `#${a.id}`;
   if (a instanceof HTMLElement && a.dataset.act) return `[data-act="${a.dataset.act}"]${a.dataset.i ? `[data-i="${a.dataset.i}"]` : ''}`;
@@ -363,9 +377,43 @@ function spy(): void {
   sheet.querySelectorAll('.steps a').forEach((a, i) => { if (i === cur) a.setAttribute('aria-current', 'step'); else a.removeAttribute('aria-current'); });
 }
 
+/** Auswahlgruppen tragen Überschrift und Frage, Überschriften den Erklärtext: so liest der Screenreader beides vor. */
+function labelGroups(): void {
+  root.querySelectorAll<HTMLElement>('#sheet fieldset').forEach((f, n) => {
+    const legend = f.querySelector('legend')!, h = f.closest('section')?.querySelector('h2');
+    legend.id = `leg-${n}`; f.setAttribute('role', 'radiogroup'); f.setAttribute('aria-labelledby', h ? `${h.id} ${legend.id}` : legend.id);
+  });
+  root.querySelectorAll('#sheet section.step').forEach((s) => {
+    const h = s.querySelector('h2')!, lead = s.querySelector(':scope > .lead');
+    if (lead) { lead.id = `lead-${h.id}`; h.setAttribute('aria-describedby', lead.id); }
+  });
+  spellOut(root.querySelector('#sheet')!);
+  // Reine Texte per Tab erreichbar machen: VoiceOver-Nutzung mit der Tab-Taste überspringt sie sonst.
+  root.querySelectorAll<HTMLElement>('#sheet :is(.lead, .hint, .warn-note, .read)').forEach((el, n) => {
+    el.id ||= `read-${n}`; el.tabIndex = 0; el.setAttribute('role', 'group');
+    const h = el.querySelector('.summary') ? 'h-5 ' : '';
+    el.setAttribute('aria-labelledby', h + el.id);
+  });
+}
+
+/** Materialkürzel buchstabieren: „PLA“ liest VoiceOver sonst als Wort. */
+function spellOut(el: Element): void {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), found: Text[] = [];
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) if (/\b(PLA|PETG|ABS|ASA)\b/.test(n.data) && !n.parentElement!.closest('.spell')) found.push(n);
+  for (const node of found) {
+    node.replaceWith(...node.data.split(/\b(PLA|PETG|ABS|ASA)\b/).map((part, i) => {
+      if (i % 2 === 0) return part;
+      const s = document.createElement('span'); s.className = 'spell';
+      s.innerHTML = `<span aria-hidden="true">${part}</span><span class="sr-only">${part.split('').join(' ')}</span>`;
+      return s;
+    }));
+  }
+}
+
 function renderSheet(): void {
   const sel = focusSelector(document.activeElement);
   root.querySelector('#sheet')!.innerHTML = sheetHtml();
+  labelGroups();
   if (sel) root.querySelector<HTMLElement>(sel)?.focus();
   spy();
 }
@@ -378,7 +426,10 @@ function tryStore(params: unknown, templateId: string | null, record: boolean, s
 // ---------- Aktionen ----------
 const ACTIONS: Record<string, (t: HTMLElement) => void | Promise<void>> = {
   goto: (t) => { // Link ohne Adressänderung: im Hash steckt der Entwurf
-    const h = root.querySelector<HTMLElement>(`#${t.dataset.v}`)!; h.tabIndex = -1; h.focus({ preventScroll: true }); h.scrollIntoView(); },
+    const h = root.querySelector<HTMLElement>(`#${t.dataset.v}`)!; h.tabIndex = -1; h.scrollIntoView();
+    setTimeout(() => h.focus({ preventScroll: true }), 100); }, // erst nach der Link-Aktivierung, sonst behält VoiceOver den Link
+  'to-editor': () => editor.focusTop(),
+  'load-draft': () => root.querySelector<HTMLInputElement>('#draft-file')!.click(),
   'copy-link': async () => {
     syncHash();
     try { await navigator.clipboard.writeText(location.href); notice = 'Der Link zu deinem Entwurf ist kopiert. Wer ihn öffnet, sieht genau diese Vase.'; }
@@ -467,7 +518,7 @@ function build(): void {
     <details id="view3d-legend" class="legend" hidden><summary><span class="swatch-pair" aria-hidden="true"><span class="swatch swatch-amber"></span><span class="swatch swatch-red"></span></span>Stützen nötig${icon(iconInfo)}<span class="sr-only">: mehr erfahren</span></summary><p>Schraffierte Stellen hängen stark über. <strong>Gelb:</strong> steiler als 45°, mit voller Kühlung meist druckbar. <strong>Rot:</strong> steiler als 55°, hier im Slicer Baumstützen einschalten oder die Form anpassen.</p></details>
   </div>
   <p id="stage-label" class="sr-only"></p>
-  <ul id="stage-facts" class="facts"></ul>
+  <div class="result" tabindex="0" role="group" aria-labelledby="stage-label chips"><ul id="stage-facts" class="facts"></ul></div>
   <div id="status"></div>
   <div id="notice" class="notice" role="status"></div>
  </section>
@@ -492,7 +543,7 @@ function build(): void {
     if (!dragging) { store.mark(); dragging = true; }
     const k = el.dataset.k!;
     if (k === 'potMm') { potMm = Number(el.value); fixTried = null; syncHash(); refresh(false); return; }
-    let next = setField(store.cur.params, k, el.value), note = '';
+    let { params: next, note } = userField(store.cur.params, k, el.value);
     if (k.startsWith('pat.')) {
       try { const fit = fitPattern(store.cur.params, parseParams(next), k.slice(4), Number(el.step)); if (fit) { next = fit.params; note = fit.note; } } catch { /* ungültig: tryStore meldet */ }
     }
@@ -505,6 +556,7 @@ function build(): void {
       if (f) void f.text().then((t) => { try { loadDraft(decodeFile(t)); notice = `Geladen: ${f.name}`; } catch (err) { notice = (err as Error).message; } draw(); });
       return;
     }
+    if (el.name === 'ratio') { keepRatio = (el as HTMLInputElement).checked; return; }
     if (el instanceof HTMLInputElement && el.type === 'range') { dragging = false; if (el.dataset.k === 'potMm') refresh(true); return; }
     if (el instanceof HTMLInputElement && el.type === 'radio') {
       if (el.name === 'tpl') {
@@ -519,7 +571,7 @@ function build(): void {
       return void tryStore(setField(store.cur.params, el.name, el.value), null, true, true); // walls, bottomLayers
     }
     const k = el.dataset.k;
-    if (k && el.value !== '') tryStore(setField(store.cur.params, k, el.value), null, true, false);
+    if (k && el.value !== '') { const u = userField(store.cur.params, k, el.value); if (tryStore(u.params, null, true, false) && u.note) { notice = u.note; draw(); } }
   });
   document.addEventListener('keydown', (e) => {
     const el = e.target as HTMLElement;
@@ -546,7 +598,7 @@ function build(): void {
   new ResizeObserver(() => root.style.setProperty('--top-h', `${top.offsetHeight}px`)).observe(top);
   const host3d = root.querySelector<HTMLElement>('#view3d-host')!;
   preview = createPreview(host3d);
-  if (preview) { editor.mount(host3d, root.querySelector<HTMLElement>('.view3d-bar')!); root.querySelector('.editor-fig')!.append(root.querySelector('#view3d-legend')!); }
+  if (preview) { editor.mount(host3d, root.querySelector<HTMLElement>('.view3d-bar')!); root.querySelector('.editor-fig .view3d-bar')!.before(root.querySelector('#view3d-legend')!); } // Lesereihenfolge wie am Bildschirm
   else { host3d.remove(); editor.mount(null); root.querySelector('.view3d')!.innerHTML = '<p class="hint">Die 3D-Ansicht braucht WebGL und ist in diesem Browser nicht verfügbar. Zeichnung, Prüfungen und Export funktionieren trotzdem.</p>'; }
   // Schmale Bildschirme: scrollt die Zeichenfläche aus dem Bild, bleibt die 3D-Ansicht als Miniatur oben rechts sichtbar.
   const fig = root.querySelector<HTMLElement>('.editor-fig')!;

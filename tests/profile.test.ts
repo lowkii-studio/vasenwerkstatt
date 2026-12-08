@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { makeProfile, insertPointOnCurve, scaleWidth, type ProfilePoint } from '../src/domain/profile';
+import { makeProfile, insertPointOnCurve, scaleWidth, type ProfilePoint, scaleBoth } from '../src/domain/profile';
 
 const G9: ProfilePoint[] = [
   { t: 0, r: 24.75 }, { t: 0.45, r: 45 }, { t: 0.85, r: 18 }, { t: 1, r: 22.5 },
@@ -62,5 +62,26 @@ describe('Breite skalieren', () => {
     const a = makeProfile(pts), b = makeProfile(scaleWidth(pts, 2));
     for (let i = 0; i <= 200; i++) expect(b.eval(i / 200).r).toBeCloseTo(2 * a.eval(i / 200).r, 9);
     expect(b.maxR).toBeCloseTo(90, 9);
+  });
+});
+
+describe('proportional skalieren', () => {
+  const pts = [{ t: 0, r: 30 }, { t: 0.5, r: 50, m: 4 }, { t: 1, r: 20 }];
+  test('Höhe, Breite und Tangenten im selben Verhältnis', () => {
+    const s = scaleBoth(100, pts, 1.5);
+    expect(s.H).toBeCloseTo(150);
+    expect(s.profile.map((p) => p.r)).toEqual([45, 75, 30]);
+    expect(s.profile[1]!.m).toBeCloseTo(6);
+    expect(s.limited).toBe(false);
+  });
+  test('an den Grenzen bleibt das Verhältnis erhalten', () => {
+    for (const f of [100, 0.001]) {
+      const s = scaleBoth(100, pts, f);
+      expect(s.limited).toBe(true);
+      expect(s.H).toBeGreaterThanOrEqual(20); expect(s.H).toBeLessThanOrEqual(250);
+      expect(Math.max(...s.profile.map((p) => p.r))).toBeLessThanOrEqual(125);
+      expect(Math.min(...s.profile.map((p) => p.r))).toBeGreaterThanOrEqual(5);
+      expect(s.profile[1]!.r / s.H).toBeCloseTo(0.5);
+    }
   });
 });
