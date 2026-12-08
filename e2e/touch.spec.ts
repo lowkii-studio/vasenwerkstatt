@@ -84,3 +84,15 @@ test('Zeichnen am Handy: Fläche reicht bis knapp unter den Boden, ganzer Strich
   await page.locator('[data-draw=done]').click();
   expect((await fig.boundingBox())!.height).toBe(before);
 });
+
+test('Farbe wählen: Auswahl bleibt offen, bis der Tipp angekommen ist', async ({ page }) => {
+  await open(page);
+  await page.locator('.colorpick summary').tap();
+  const salbei = page.locator('.swatch-choice[title=Salbei]');
+  await salbei.dispatchEvent('pointerup', { pointerType: 'touch', bubbles: true });
+  await page.waitForTimeout(200); // am iPhone liegt der Klick erst nach diesem Moment
+  await expect(page.locator('.colorpick')).toHaveAttribute('open', '');
+  await salbei.tap();
+  await expect(page.locator('input[name=color][value=salbei]')).toBeChecked();
+  await expect(page.locator('.colorpick')).not.toHaveAttribute('open', '');
+});

@@ -26,7 +26,8 @@ small { font-size: var(--step--1); }
 .undo { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); padding: var(--space-5); max-width: 90rem; margin: 0 auto; }
-@media (min-width: 62rem) {
+/* Niedrige Fenster (z. B. 200 % Zoom) behalten eine Spalte: Die ganze Seite scrollt, die Zeichnung bekommt die volle Breite. */
+@media (min-width: 62rem) and (min-height: 40rem) {
   /* Desktop: Kopf und Fuß stehen fest, Bühne (links) und Werkstattblatt (rechts) scrollen unabhängig voneinander */
   #app { height: 100dvh; display: flex; flex-direction: column; }
   .layout { flex: 1; min-height: 0; width: 100%; grid-template-columns: minmax(0, 1fr) minmax(26rem, 34rem); grid-template-rows: minmax(0, 1fr); align-items: stretch; padding-bottom: var(--space-3); }
@@ -206,7 +207,7 @@ select { width: 100%; }
 .swatch-amber { background-color: #d89a1f; } .swatch-red { background-color: #b3361c; }
 
 /* Kopfzeile bleibt am Desktop sichtbar */
-@media (min-width: 48rem) and (max-width: 61.99rem) { .top { position: sticky; top: 0; z-index: 20; background: var(--color-paper); } }
+@media (min-width: 48rem) and (max-width: 61.99rem) and (min-height: 40rem) { .top { position: sticky; top: 0; z-index: 20; background: var(--color-paper); } }
 .legend[hidden] { display: none; }
 
 /* Miniatur: bleibt auf schmalen Bildschirmen sichtbar, wenn die große 3D-Ansicht weggescrollt ist */
@@ -230,6 +231,7 @@ select { width: 100%; }
 /* Das Fenster ist in jeder Ansicht und für jede Vase gleich groß */
 .editor-fig { width: 100%; max-width: 100%; aspect-ratio: 4 / 5; max-height: 40rem; }
 @media (min-width: 48rem) { .editor-fig { aspect-ratio: auto; height: clamp(20rem, 100dvh - 29rem, 40rem); max-height: none; } }
+@media (min-width: 48rem) and (max-height: 39.99rem) { .editor-fig { height: max(24rem, 100dvh - 4rem); } }
 .editor-fig { background: var(--color-paper); border: var(--stroke) solid var(--color-line); border-radius: var(--radius); margin-bottom: var(--space-4); }
 .editor-fig .view3d-host:not(.mini) { border: 0; background: transparent; }
 .editor-fig .vase-fill { fill: var(--color-paper-raised); }

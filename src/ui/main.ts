@@ -250,7 +250,8 @@ function closePopups(e: Event): void {
   for (const d of root.querySelectorAll<HTMLDetailsElement>('.colorpick[open], .legend[open]')) {
     if (e.type === 'keydown') { if ((e as KeyboardEvent).key === 'Escape') { d.open = false; d.querySelector('summary')!.focus(); } }
     else if (!d.contains(t)) d.open = false;
-    else if (e.type === 'pointerup' && t.closest('.swatch-choice')) setTimeout(() => { d.open = false; }, 0);
+    // Erst beim Klick schließen: Am iPhone kommt er nach dem Anheben des Fingers. detail 0 = Tastatur, dann bleibt es offen.
+    else if (e.type === 'click' && (e as MouseEvent).detail > 0 && t.closest('.swatch-choice')) setTimeout(() => { d.open = false; }, 0);
   }
 }
 
@@ -534,7 +535,7 @@ function build(): void {
   });
   root.querySelector('#sheet')!.addEventListener('scroll', spy, { passive: true });
   spy();
-  for (const type of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(type, closePopups);
+  for (const type of ['pointerdown', 'click', 'keydown']) document.addEventListener(type, closePopups);
   root.addEventListener('input', (e) => {
     const el = e.target as HTMLInputElement;
     if (el.id === 'draft-name') { draftName = cleanName(el.value); const t = root.querySelector('input[name="tpl"][value="own"]')?.closest('label')?.querySelector('.choice-title'); if (t) t.textContent = draftName.trim() || 'Eigene Form'; syncHash(); return; }
