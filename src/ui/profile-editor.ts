@@ -41,11 +41,11 @@ const VIEWS: { id: View; name: string; svg: string }[] = [
 export interface Frame { W: number; Ht: number; cx: number; base: number; H: number }
 
 /** `aspect` = Breite/Höhe des Fensters: der Rahmen in mm wird passend aufgefüllt, das Fenster bleibt immer gleich groß. */
-function frameOf(p: VaseParams, aspect: number): Frame {
+function frameOf(p: VaseParams, aspect: number, half = false): Frame {
   const maxR = makeProfile(p.profile).maxR;
   const Rv = Math.max(maxR * 1.5, p.H * 0.5, 50);
   const left = 34, padTop = 14, bottom = 28;
-  let W = left + 2 * Rv + 14, Ht = padTop + p.H + bottom, cx = left + Rv, base = padTop + p.H;
+  let W = left + (half ? 1 : 2) * Rv + 14, Ht = padTop + p.H + bottom, cx = left + (half ? 0 : Rv), base = padTop + p.H;
   if (aspect > W / Ht) { const add = Ht * aspect - W; W += add; cx += add / 2; }
   else if (aspect > 0) { const add = W / aspect - Ht; Ht += add; base += add / 2; }
   return { W, Ht, cx, base, H: p.H };
@@ -100,11 +100,14 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
   let hoverIdx = -1, ghostT: number | null = null, hideTimer: ReturnType<typeof setTimeout> | undefined;
   let mode: 'grab' | 'draw' | 'twist' = 'grab';
   let selected = -1;
+  // Sehr schmal (200 % Zoom am Handy): beim Zeichnen nur die rechte Hälfte, sonst wird die Fläche winzig.
+  const half = () => mode === 'draw' && fig.clientWidth < 260;
+  let drawWidth = 0;
   // Unten bleibt ein Streifen für Knöpfe und Legende frei, damit sie keine Ziehpunkte verdecken.
   const frame = (p: VaseParams): Frame => {
     const w = fig.clientWidth, h = fig.clientHeight;
     const STRIP = w < 420 ? 115 : 60; // schmal: Legende steht über den Knöpfen
-    if (h <= STRIP || mode === 'draw') return frameOf(p, w / h); // beim Zeichnen sind die Knöpfe ausgeblendet
+    if (h <= STRIP || mode === 'draw') return frameOf(p, w / h, half()); // beim Zeichnen sind die Knöpfe ausgeblendet
     const f = frameOf(p, w / (h - STRIP));
     return { ...f, Ht: (f.Ht * h) / (h - STRIP) };
   };
@@ -275,8 +278,10 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     mode = m; fig.dataset.mode = m; hideGhost(); hoverIdx = -1;
     // Hochformat: Die Fläche auf Zeichnung und Maß darunter kürzen, sonst bleibt unten ein toter Bereich.
     fig.style.height = fig.style.aspectRatio = '';
-    const flat = frameOf(api.params(), 0);
-    if (m === 'draw' && fig.clientWidth / fig.clientHeight < flat.W / flat.Ht) { fig.style.height = 'auto'; fig.style.aspectRatio = `${flat.W} / ${flat.Ht}`; }
+    const flat = frameOf(api.params(), 0, half());
+    fig.classList.toggle('half', half());
+    drawWidth = fig.clientWidth;
+    if (m === 'draw' && (half() || fig.clientWidth / fig.clientHeight < flat.W / flat.Ht)) { fig.style.height = 'auto'; fig.style.aspectRatio = `${flat.W} / ${flat.Ht}`; }
     if (m === 'draw' && was !== 'draw') { blank = true; drawFrame = frame(api.params()); locked = drawFrame; lastSamples = null; drawMarked = false; ink.setAttribute('d', ''); viewBeforeDraw = view; applyView('draw'); }
     if (m !== 'draw' && was === 'draw') { blank = false; locked = null; drawFrame = null; lastSamples = null; ink.setAttribute('d', ''); applyView(viewBeforeDraw); queueMicrotask(() => api.drawEnd()); }
     fig.dataset.blank = String(m === 'draw' && blank);
@@ -520,7 +525,11 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     if (d?.dataset.draw === 'again') { blank = true; lastSamples = null; ink.setAttribute('d', ''); fig.dataset.blank = 'true'; q<HTMLElement>('.draw-actions').hidden = true; render(); }
   });
 
-  new ResizeObserver(() => { if (!locked) render(); }).observe(fig);
+  new ResizeObserver(() => {
+    // Breite ändert sich beim Zeichnen (Zoom, Drehen des Geräts): Fläche neu aufbauen.
+    if (mode === 'draw' && !stroke && fig.clientWidth !== drawWidth) { setMode('draw'); ink.setAttribute('d', ''); drawFrame = locked = frame(api.params()); render(); }
+    else if (!locked) render();
+  }).observe(fig);
   setMode('grab');
   render();
   return { sync: render, setMode: pick, focusTop: () => { pick('grab'); handle(api.params().profile.length - 1)?.focus(); },

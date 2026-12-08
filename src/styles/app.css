@@ -13,8 +13,8 @@ h3 { font-size: var(--step-1); margin: var(--space-5) 0 var(--space-2); }
 p { margin: 0 0 var(--space-3); }
 small { font-size: var(--step--1); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.skip { position: absolute; left: var(--space-3); top: -4rem; background: var(--color-ink); color: var(--color-paper); padding: var(--space-3) var(--space-4); z-index: 10; }
-.skip:focus { top: var(--space-3); }
+.skip { position: absolute; left: var(--space-3); top: 0; transform: translateY(-110%); background: var(--color-ink); color: var(--color-paper); padding: var(--space-3) var(--space-4); z-index: 10; }
+.skip:focus { top: var(--space-3); transform: none; }
 :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 .icon { display: inline-flex; width: 1.5rem; height: 1.5rem; flex: none; }
 .icon svg { width: 100%; height: 100%; fill: currentColor; }
@@ -300,3 +300,26 @@ input[type='text'] { width: 100%; max-width: 24rem; }
 .guide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .guide:focus { z-index: 15; left: 0; right: 0; width: auto; height: auto; overflow: visible; clip-path: none; padding: var(--space-3); background: var(--color-paper-raised); border: var(--stroke) solid var(--color-ink); border-radius: var(--radius); }
 .guide p { margin: 0; }
+
+/* Sehr schmal (200 % Zoom am Handy, rund 200 px breit): Ränder sparen, damit die Zeichenfläche Platz behält. */
+@media (max-width: 20rem) {
+  .layout { padding: var(--space-2); }
+  .top { padding: var(--space-3) var(--space-2); }
+  h1 { font-size: 2rem; }
+  .tag { font-size: var(--step-0); }
+  .stage, .output { padding: var(--space-3) var(--space-2); }
+  h2 { flex-wrap: wrap; hyphens: auto; overflow-wrap: anywhere; }
+  .seg-group.tools { flex-direction: column; }
+  .tools .seg-btn { flex: 0 0 auto; flex-direction: row; }
+  .tools .seg-btn + .seg-btn { border-left: 0; border-top: 1px solid var(--color-line); }
+  .smooth-ends { width: 100%; }
+  .smooth-ends input { flex: 1; width: auto; }
+  .editor-fig :is(.dim, .dim-h, .dim-w) { display: none; } /* Maße stehen als Text darunter */
+  .view3d-bar { gap: var(--space-1); right: var(--space-1); bottom: var(--space-1); }
+  .draw-prompt { inset: 30% var(--space-2) auto; }
+  .draw-prompt strong { font-size: var(--step-0); }
+  .draw-prompt span { display: none; } /* dieselbe Anleitung steht unter der Fläche */
+}
+.editor-fig.half { max-height: none; }
+.editor-fig.half .drawing { overflow: hidden; }
+.editor-fig.half :is(.dim, .dim-label) { display: none; }

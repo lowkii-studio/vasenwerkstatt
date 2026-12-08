@@ -506,7 +506,7 @@ function build(): void {
   const mod = isMac ? 'Meta' : 'Control';
   root.innerHTML = `
 <a class="skip" href="#sheet">Zum Werkstattblatt springen</a>
-<header class="top"><div><h1>Vasenwerkstatt</h1><p class="tag">Zeichne deine Vase, drucke sie.</p></div>
+<header class="top"><div><h1>Vasen<wbr>werkstatt</h1><p class="tag">Zeichne deine Vase, drucke sie.</p></div>
 <div class="undo"><button type="button" class="btn btn-quiet" data-act="undo" title="${isMac ? 'Cmd' : 'Strg'}+Z" aria-keyshortcuts="${mod}+Z">${icon(iconUndo)}Rückgängig</button><button type="button" class="btn btn-quiet" data-act="redo" title="${isMac ? 'Cmd' : 'Strg'}+Umschalt+Z" aria-keyshortcuts="${mod}+Shift+Z">${icon(iconRedo)}Wiederholen</button></div></header>
 <main class="layout">
  <section class="stage" aria-label="Vorschau">
@@ -603,7 +603,7 @@ function build(): void {
   else { host3d.remove(); editor.mount(null); root.querySelector('.view3d')!.innerHTML = '<p class="hint">Die 3D-Ansicht braucht WebGL und ist in diesem Browser nicht verfügbar. Zeichnung, Prüfungen und Export funktionieren trotzdem.</p>'; }
   // Schmale Bildschirme: scrollt die Zeichenfläche aus dem Bild, bleibt die 3D-Ansicht als Miniatur oben rechts sichtbar.
   const fig = root.querySelector<HTMLElement>('.editor-fig')!;
-  const narrow = matchMedia('(max-width: 61.99rem)');
+  const narrow = matchMedia('(min-width: 20.01rem) and (max-width: 61.99rem)'); // unter 20rem (200 % Zoom am Handy) verdeckt sie Text
   let figVisible = true;
   const applyMini = () => { mini = narrow.matches && !figVisible; host3d.classList.toggle('mini', mini); if (mini) host3d.setAttribute('aria-hidden', 'true'); else host3d.removeAttribute('aria-hidden'); editor.sync(); };
   new IntersectionObserver((e) => { figVisible = e[e.length - 1]!.isIntersecting; applyMini(); }).observe(fig);
