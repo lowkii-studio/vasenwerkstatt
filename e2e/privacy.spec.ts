@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { open } from './helpers';
 
-test('A6: nur eigene Requests, Speicher und Cookies bleiben leer', async ({ page, context }) => {
+test('A6: nur eigene Requests, Speicher und Cookies bleiben leer', async ({ page, context, baseURL }) => {
   const urls: string[] = [];
   page.on('request', (r) => urls.push(r.url()));
   await open(page);
@@ -12,7 +12,8 @@ test('A6: nur eigene Requests, Speicher und Cookies bleiben leer', async ({ page
   await page.locator('.swatch-choice[title=Salbei]').click();
   const dl = page.waitForEvent('download'); await page.locator('[data-act=save-draft]').click(); await dl;
   await page.waitForTimeout(1500);
-  const foreign = urls.filter((u) => !/^(http:\/\/localhost:5174\/|data:|blob:)/.test(u));
+  const own = new URL("./", baseURL).href;
+  const foreign = urls.filter((u) => !u.startsWith(own) && !/^(data:|blob:)/.test(u));
   expect(foreign).toEqual([]);
   const store = await page.evaluate(async () => ({ ls: localStorage.length, ss: sessionStorage.length, cookie: document.cookie, idb: (await indexedDB.databases()).length }));
   expect(store).toEqual({ ls: 0, ss: 0, cookie: '', idb: 0 });

@@ -7,9 +7,9 @@ export default defineConfig({
   workers: 1,
   use: {
     channel: 'chrome',
-    baseURL: 'http://localhost:5174',
+    baseURL: process.env.BASE_URL ?? 'http://localhost:5174',
     viewport: { width: 1280, height: 800 },
     launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
   },
-  webServer: { command: 'npx vite --port 5174 --strictPort --bypass-lock', url: 'http://localhost:5174', reuseExistingServer: true, timeout: 60_000 },
+  webServer: process.env.BASE_URL ? undefined : { command: 'npx vite --port 5174 --strictPort --bypass-lock', url: 'http://localhost:5174', reuseExistingServer: true, timeout: 60_000 },
 });

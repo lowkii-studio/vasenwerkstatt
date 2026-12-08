@@ -309,7 +309,7 @@ const problems = (a: Analysis) => pIssues.length > 0 || a.walls.length > 0 || a.
 function scheduleFix(): void {
   clearTimeout(fixTimer);
   if (!problems(analysis) || fixTried === store.cur || editor?.drawing) return; // beim Zeichnen nicht eingreifen
-  fixTimer = setTimeout(() => (Date.now() - lastDrag < 350 || dragging ? scheduleFix() : autoFix()), 400);
+  fixTimer = setTimeout(() => (Date.now() - lastDrag < 350 || dragging || editor?.holding ? scheduleFix() : autoFix()), 400);
 }
 function autoFix(): void {
   const origin = store.cur;
@@ -531,8 +531,8 @@ function build(): void {
   root.addEventListener('toggle', (e) => { { const d = e.target as HTMLDetailsElement; if (d.classList.contains('tips')) tipsOpen = d.open; else if (d.classList.contains('precise')) preciseOpen = d.open; } }, true);
   editor = createEditor(root.querySelector('#stage-draw')!, {
     params: () => store.cur.params,
-    set: (profile, o) => { if (o.drag) lastDrag = Date.now(); nextDelay = o.drag ? 150 : 0; return tryStore({ ...store.cur.params, profile }, null, o.record, o.structural); },
-    setTwist: (deg, o) => { if (o.drag) lastDrag = Date.now(); nextDelay = o.drag ? 150 : 0; return tryStore({ ...store.cur.params, twistDeg: deg }, null, o.record, false); },
+    set: (profile, o) => { if (o.drag) lastDrag = Date.now(); nextDelay = o.drag ? 300 : 0; return tryStore({ ...store.cur.params, profile }, null, o.record, o.structural); },
+    setTwist: (deg, o) => { if (o.drag) lastDrag = Date.now(); nextDelay = o.drag ? 300 : 0; return tryStore({ ...store.cur.params, twistDeg: deg }, null, o.record, false); },
     mark: () => store.mark(),
     say: (m) => { notice = m; draw(); },
     drawEnd: () => { fixTried = null; scheduleFix(); },

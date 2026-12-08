@@ -86,7 +86,7 @@ if (vOver > 0.5) { float s = step(0.5, fract((vPos.z + vPos.x * 0.7 + vPos.y * 0
 
   const ortho = new OrthographicCamera(-1, 1, 1, -1, 1, 5000);
   ortho.up.set(0, 0, 1); ortho.position.set(0, -2000, 0); ortho.lookAt(0, 0, 0);
-  let flat = false;
+  let flat = false, lastFront = '';
 
   let H = 0, size = 100, first = true;
   function render(): void {
@@ -143,6 +143,10 @@ if (vOver > 0.5) { float s = step(0.5, fract((vPos.z + vPos.x * 0.7 + vPos.y * 0
   return {
     rotate, reset: resetView,
     front(f) {
+      // Beim Ziehen ruft der Editor das bei jeder Bewegung auf: ohne Änderung nicht neu rendern.
+      const key = JSON.stringify(f);
+      if (key === lastFront) return;
+      lastFront = key;
       flat = !!f; controls.enabled = !f; canvas.style.touchAction = f ? 'pan-y' : 'none';
       if (f) { Object.assign(ortho, { left: -f.cx, right: f.W - f.cx, top: f.base, bottom: f.base - f.Ht }); ortho.updateProjectionMatrix(); }
       render();

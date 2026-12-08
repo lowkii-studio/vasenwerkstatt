@@ -76,6 +76,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
   <span class="ghost" aria-hidden="true" hidden><span class="plus">+</span></span>
   <button type="button" class="chip-del" hidden>${icon(iconX)}</button>
 </figure>
+<div class="loupe" aria-hidden="true" hidden><span class="loupe-text"></span><div class="loupe-glass"></div></div>
 <div class="stage-bar">
   <div class="seg-group views" role="group" aria-label="Ansicht">${VIEWS.map((v) => `<button type="button" class="seg-btn" data-view="${v.id}" aria-pressed="${v.id === 'split'}" aria-label="${v.name}" title="${v.name}">${icon(v.svg)}</button>`).join('')}</div>
 </div>
@@ -98,7 +99,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
   const frame = (p: VaseParams): Frame => {
     const w = fig.clientWidth, h = fig.clientHeight;
     const STRIP = w < 420 ? 115 : 60; // schmal: Legende steht über den Knöpfen
-    if (h <= STRIP) return frameOf(p, w / h);
+    if (h <= STRIP || mode === 'draw') return frameOf(p, w / h); // beim Zeichnen sind die Knöpfe ausgeblendet
     const f = frameOf(p, w / (h - STRIP));
     return { ...f, Ht: (f.Ht * h) / (h - STRIP) };
   };
@@ -213,6 +214,34 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
       h.setAttribute('aria-pressed', String(i === selected));
     });
     updateChip();
+    queueLoupe();
+  }
+
+  // Lupe wie bei der Textauswahl am Handy: Der Finger verdeckt den Punkt und die Zonen, also zeigt sie beides darüber.
+  const loupe = q<HTMLElement>('.loupe');
+  let finger: { x: number; y: number } | null = null;
+  const track = (e: PointerEvent) => { finger = e.pointerType === 'touch' ? { x: e.clientX, y: e.clientY } : null; };
+  // Höchstens einmal je Bild zeichnen, auch wenn mehrere Fingerbewegungen eintreffen.
+  let loupeFrame = 0, beside: boolean | null = null;
+  const queueLoupe = () => { loupeFrame ||= requestAnimationFrame(() => { loupeFrame = 0; drawLoupe(); }); };
+  function drawLoupe(): void {
+    loupe.hidden = !(finger && drag);
+    if (!finger || !drag) return;
+    const f = locked!, pt = api.params().profile[drag.i]!, glass = q<HTMLElement>('.loupe-glass');
+    const copy = svg.cloneNode(true) as SVGSVGElement;
+    copy.setAttribute('class', 'loupe-svg');
+    const span = glass.clientWidth / ((svg.getBoundingClientRect().width / f.W) * 1.3);
+    copy.setAttribute('viewBox', `${f.cx + pt.r - span / 2} ${f.base - pt.t * f.H - span / 2} ${span} ${span}`);
+    glass.replaceChildren(copy);
+    const sl = q<HTMLElement>('.support-label');
+    const text = q<HTMLElement>('.loupe-text');
+    text.textContent = sl.hidden ? 'ohne Stützen' : sl.textContent;
+    text.dataset.level = sl.hidden ? 'ok' : sl.dataset.level!;
+    const w = loupe.offsetWidth, h = loupe.offsetHeight, gap = 48, room = 48; // h = nur das Glas, room = Platz für den Text darüber
+    let x = finger.x - w / 2, y = finger.y - h - gap;
+    beside ??= y < room; // einmal je Zug entscheiden, sonst springt sie an der Grenze hin und her
+    if (beside) { y = finger.y - h / 2; x = finger.x > innerWidth / 2 ? finger.x - w - gap : finger.x + gap; } // oben kein Platz: daneben
+    loupe.style.left = `${clamp(x, 4, innerWidth - w - 4)}px`; loupe.style.top = `${Math.max(room, y)}px`;
   }
 
   function applyView(v: View): void {
@@ -228,6 +257,10 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
   function setMode(m: 'grab' | 'draw' | 'twist'): void {
     const was = mode;
     mode = m; fig.dataset.mode = m; hideGhost(); hoverIdx = -1;
+    // Hochformat: Die Fläche auf Zeichnung und Maß darunter kürzen, sonst bleibt unten ein toter Bereich.
+    fig.style.height = fig.style.aspectRatio = '';
+    const flat = frameOf(api.params(), 0);
+    if (m === 'draw' && fig.clientWidth / fig.clientHeight < flat.W / flat.Ht) { fig.style.height = 'auto'; fig.style.aspectRatio = `${flat.W} / ${flat.Ht}`; }
     if (m === 'draw' && was !== 'draw') { blank = true; drawFrame = frame(api.params()); locked = drawFrame; lastSamples = null; drawMarked = false; ink.setAttribute('d', ''); viewBeforeDraw = view; applyView('draw'); }
     if (m !== 'draw' && was === 'draw') { blank = false; locked = null; drawFrame = null; lastSamples = null; ink.setAttribute('d', ''); applyView(viewBeforeDraw); queueMicrotask(() => api.drawEnd()); }
     fig.dataset.blank = String(m === 'draw' && blank);
@@ -252,8 +285,9 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
       if (mode !== 'grab' || e.button > 0) return;
       e.preventDefault(); select(i); h.focus();
       beginDrag(i, h, e.pointerId);
+      track(e); queueLoupe();
     });
-    h.addEventListener('pointermove', (e) => { if (drag?.i === i) moveTo(i, world(e)); });
+    h.addEventListener('pointermove', (e) => { if (drag?.i === i) { track(e); moveTo(i, world(e)); queueLoupe(); } });
     const end = () => { if (drag?.i === i) endDrag(); };
     h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
     h.addEventListener('focus', () => { if (selected !== i) { selected = i; render(); } });
@@ -268,7 +302,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     api.mark(); locked = frame(api.params()); drag = { i };
     try { el.setPointerCapture(pointerId); } catch { /* Zeiger schon weg */ }
   }
-  function endDrag(): void { drag = null; locked = null; api.set(api.params().profile, { record: false, structural: false }); render(); }
+  function endDrag(): void { beside = null; finger = null; drag = null; locked = null; api.set(api.params().profile, { record: false, structural: false }); render(); }
 
   function moveTo(i: number, w: { x: number; y: number }): void {
     const p = api.params(), f = locked ?? frame(p), pts = p.profile.map((x) => ({ ...x }));
@@ -381,6 +415,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     const h = handlesEl.children[idx] as HTMLElement;
     h.focus(); locked = f; drag = { i: idx };
     try { h.setPointerCapture(e.pointerId); } catch { /* ignorieren */ }
+    track(e); queueLoupe();
   }
   q('.hit-r').addEventListener('pointerdown', onLineDown as EventListener);
   q('.hit-l').addEventListener('pointerdown', onLineDown as EventListener);
@@ -470,5 +505,5 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
   render();
   return { sync: render, setMode: pick,
     /** 3D-Ansicht in die Zeichenfläche legen (unter die Griffpunkte). Ohne WebGL bleibt nur die Zeichnung. */
-    mount: (el: HTMLElement | null, controls?: HTMLElement) => { if (el) { fig.insertBefore(el, q('.dim-h')); if (controls) fig.append(controls); } else { host.querySelector<HTMLElement>('.views')!.hidden = true; setView('draw'); } }, removeSelected: () => removeAt(selected), get drawing() { return mode === 'draw'; }, get selected() { return selected; } };
+    mount: (el: HTMLElement | null, controls?: HTMLElement) => { if (el) { fig.insertBefore(el, q('.dim-h')); if (controls) fig.append(controls); } else { host.querySelector<HTMLElement>('.views')!.hidden = true; setView('draw'); } }, removeSelected: () => removeAt(selected), get drawing() { return mode === 'draw'; }, get holding() { return !!(drag || stroke || tw); }, get selected() { return selected; } };
 }
