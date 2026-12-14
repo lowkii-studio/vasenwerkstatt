@@ -7,16 +7,19 @@ import iconX from '@phosphor-icons/core/assets/light/x-light.svg?raw';
 import iconCube from '@phosphor-icons/core/assets/light/cube-light.svg?raw';
 import iconSplit from '@phosphor-icons/core/assets/light/square-split-horizontal-light.svg?raw';
 import iconCurve from '@phosphor-icons/core/assets/light/bezier-curve-light.svg?raw';
-import { OVERHANG_SUPPORT_DEG, PROFILE_DT_MIN, PROFILE_POINTS_MAX, R_MAX, R_MIN } from '../domain/constants';
+import { OVERHANG_SUPPORT_DEG, POT_BOTTOM_RATIO, PROFILE_DT_MIN, PROFILE_POINTS_MAX, R_MAX, R_MIN } from '../domain/constants';
 import { twistAt } from '../domain/contour';
 import { evalPattern } from '../domain/pattern';
 import { freeZone } from '../domain/overhang-zone';
-import { patternCount, type VaseParams } from '../domain/params';
+import { floorThickness, patternCount, wallThickness, type VaseParams } from '../domain/params';
 import { insertPointOnCurve, makeProfile, type ProfilePoint } from '../domain/profile';
+import { potSpec } from '../domain/purposes';
 import { strokeToProfile, type StrokeSample } from '../domain/sketch';
 
 export interface EditorApi {
   params(): VaseParams;
+  /** Aktiver Innentopf (falls Zweck „Pflanze im Topf“ oder „Orchidee im Topf“), sonst null. */
+  pot?(): { potMm: number; purposeId: string } | null;
   /** Neues Profil übernehmen. `drag`: Zwischenschritt beim Ziehen (kein eigener Undo-Schritt, Prüfungen verzögert). */
   set(profile: ProfilePoint[], o: { record: boolean; structural: boolean; drag?: boolean }): boolean;
   setTwist(deg: number, o: { record: boolean; drag?: boolean }): boolean;
@@ -70,11 +73,13 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     <g class="shape"><path class="vase-fill"/><g class="hatch"></g><path class="meridian"/><path class="vase-line"/></g>
     <path class="over-line"/>
     <path class="guide-zone"/>
+    <path class="pot-sketch"/>
+    <g class="hover-caliper" hidden><line class="cal-line"/><line class="cal-l"/><line class="cal-r"/></g>
     <path class="hit-line hit-r"/><path class="hit-line hit-l"/>
     <g class="dim"><line class="dim-v"/><line class="dim-vt"/><line class="dim-vb"/><line class="dim-h2"/><line class="dim-hl"/><line class="dim-hr"/></g>
     <path class="ink"/>
   </svg>
-  <span class="dim-label dim-h"></span><span class="dim-label dim-w"></span><span class="dim-label twist-label"></span><span class="dim-label guide-label" hidden>ohne Stützen</span><span class="dim-label support-label" hidden></span>
+  <span class="dim-label dim-h"></span><span class="dim-label dim-w"></span><span class="dim-label twist-label"></span><span class="dim-label guide-label" hidden>ohne Stützen</span><span class="dim-label support-label" hidden></span><span class="dim-label pot-label" hidden></span><span class="dim-label hover-dim" hidden></span>
   <div class="handles"></div>
   <div class="draw-prompt" aria-hidden="true"><strong>Hier zeichnen</strong><span>Beginne unten am Boden und ziehe die Linie nach oben bis zum Rand. Eine Seite genügt, sie wird um die Mittelachse gedreht.</span></div>
   <span class="ghost" aria-hidden="true" hidden><span class="plus">+</span></span>
@@ -207,6 +212,26 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
     const tl = q<HTMLElement>('.twist-label');
     tl.textContent = `Drehung ${Math.round(p.twistDeg)}°`; tl.style.left = pct(f.cx, f.W); tl.style.top = '3%';
     tl.hidden = p.twistDeg === 0 && mode !== 'twist';
+
+    // Innentopf-Skizze (bei „Pflanze im Topf“ oder „Orchidee im Topf“)
+    const potInfo = api.pot?.() ?? null;
+    const potEl = q<SVGPathElement>('.pot-sketch'), potLab = q<HTMLElement>('.pot-label');
+    if (potInfo && mode !== 'draw') {
+      const { bottomGapMm, potH } = potSpec(potInfo.purposeId, potInfo.potMm);
+      const zBot = floorThickness(p) + bottomGapMm, zTop = zBot + potH;
+      const rBot = (potInfo.potMm * POT_BOTTOM_RATIO) / 2, rTop = potInfo.potMm / 2;
+      const yBot = f.base - zBot, yTop = f.base - zTop;
+      potEl.setAttribute('d', `M${(f.cx - rTop).toFixed(2)},${yTop.toFixed(2)} L${(f.cx + rTop).toFixed(2)},${yTop.toFixed(2)} L${(f.cx + rBot).toFixed(2)},${yBot.toFixed(2)} L${(f.cx - rBot).toFixed(2)},${yBot.toFixed(2)} Z`);
+      potEl.style.display = 'block';
+      potLab.hidden = false;
+      potLab.textContent = `Topf ${r1(potInfo.potMm / 10)} cm`;
+      potLab.style.left = pct(view === 'split' ? f.cx + rTop * 0.55 : f.cx, f.W);
+      potLab.style.top = pct(yTop, f.Ht);
+    } else {
+      potEl.setAttribute('d', '');
+      potEl.style.display = 'none';
+      potLab.hidden = true;
+    }
 
     // Griffpunkte als echte Schaltflächen (Tastatur, Screenreader, ≥ 48 px Trefferfläche)
     const pts = p.profile;
@@ -390,15 +415,30 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
   chip.addEventListener('click', () => { const i = Number(chip.dataset.i); hoverIdx = -1; removeAt(i); });
 
   function hideGhost(): void { ghost.hidden = true; ghostT = null; }
-  /** Vorschau „+“ auf der Linie unter dem Mauszeiger (nur Maus und Stift mit Hover). */
+  function hideHoverDim(): void { q<SVGGElement>('.hover-caliper').setAttribute('hidden', ''); q<HTMLElement>('.hover-dim').hidden = true; }
+  /** Vorschau „+“ auf der Linie und waagerechter Durchmesser unter dem Mauszeiger (nur Maus und Stift mit Hover). */
   figHover();
   function figHover(): void {
     fig.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'touch' || mode !== 'grab' || drag || stroke) return hideGhost();
-      if ((e.target as HTMLElement).closest('.handle, .chip-del')) return hideGhost();
-      const p = api.params();
-      if (p.profile.length >= PROFILE_POINTS_MAX) return hideGhost();
-      const f = frame(p), w = world(e), prof = makeProfile(p.profile);
+      if (e.pointerType === 'touch' || mode === 'draw' || view === '3d' || drag || stroke) { hideGhost(); return hideHoverDim(); }
+      const p = api.params(), f = frame(p), w = world(e), prof = makeProfile(p.profile);
+      const z = f.base - w.y;
+      const cal = q<SVGGElement>('.hover-caliper'), hdim = q<HTMLElement>('.hover-dim');
+      if (z >= 0 && z <= f.H) {
+        const rOut = prof.eval(z / f.H).r;
+        const rIn = Math.max(0, rOut - wallThickness(p));
+        const x1 = view === 'split' ? f.cx : f.cx - rOut, x2 = f.cx + rOut, y = w.y;
+        set(q('.cal-line'), { x1, y1: y, x2, y2: y });
+        set(q('.cal-l'), { x1, y1: y - 2.5, x2: x1, y2: y + 2.5 });
+        set(q('.cal-r'), { x1: x2, y1: y - 2.5, x2, y2: y + 2.5 });
+        cal.removeAttribute('hidden');
+        hdim.hidden = false;
+        hdim.textContent = `Ø ${Math.round(2 * rOut)} mm (innen ${Math.round(2 * rIn)})`;
+        hdim.style.left = pct(view === 'split' ? f.cx + rOut * 0.5 : f.cx, f.W);
+        hdim.style.top = pct(y, f.Ht);
+      } else hideHoverDim();
+
+      if (mode !== 'grab' || (e.target as HTMLElement).closest('.handle, .chip-del') || p.profile.length >= PROFILE_POINTS_MAX) return hideGhost();
       const scale = svg.getBoundingClientRect().width / f.W, reach = 18 / scale;
       const rr = Math.abs(w.x - f.cx), side = w.x >= f.cx ? 1 : -1;
       let best = Infinity, bt = 0;
@@ -408,7 +448,7 @@ export function createEditor(host: HTMLElement, api: EditorApi, toolbar: HTMLEle
       ghostT = bt; ghost.hidden = false;
       ghost.style.left = pct(f.cx + side * prof.eval(bt).r, f.W); ghost.style.top = pct(f.base - bt * f.H, f.Ht);
     });
-    fig.addEventListener('pointerleave', hideGhost);
+    fig.addEventListener('pointerleave', () => { hideGhost(); hideHoverDim(); });
   }
 
   function removeAt(i: number): void {

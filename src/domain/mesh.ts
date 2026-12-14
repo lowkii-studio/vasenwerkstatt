@@ -1,6 +1,10 @@
 // Netzaufbau (Plan 3.4): ein geschlossener Hohlkörper mit Boden. Positionen in Float64 (für Three.js beim Laden wandeln).
-import { DZ_EXPORT, DZ_PREVIEW, N_THETA_EXPORT, N_THETA_PREVIEW, NZ_MAX_EXPORT, NZ_MAX_PREVIEW } from './constants';
-import { innerPoints, makeCtx, outerRing } from './contour';
+import {
+  DZ_EXPORT, DZ_PREVIEW, DZ_SURFACE_PREVIEW, N_THETA_EXPORT, N_THETA_PREVIEW,
+  N_THETA_SURFACE_EXPORT, N_THETA_SURFACE_MAX_EXPORT, N_THETA_SURFACE_MAX_PREVIEW,
+  N_THETA_SURFACE_PREVIEW, NZ_MAX_EXPORT, NZ_MAX_PREVIEW, NZ_SURFACE_MAX_PREVIEW,
+} from './constants';
+import { innerPoints, makeCtx, outerRing, surfaceOuterPoints } from './contour';
 import { floorThickness, patternCount, wallThickness, type VaseParams } from './params';
 
 export type Quality = 'preview' | 'export';
@@ -16,11 +20,15 @@ export interface Mesh {
   ranges: { outer: Range; inner: Range; bottom: Range; innerFloor: Range; rim: Range };
 }
 
+const hasSurface = (p: VaseParams) => !!p.surface && p.surface.kind !== 'glatt';
+const gcd = (a: number, b: number): number => { while (b !== 0) { const t = a % b; a = b; b = t; } return a; };
+
 /** Höhenringe: 0, c (falls > 0), b, danach gleichmäßig bis genau H. */
 export function zLevels(p: VaseParams, q: Quality): { z: number[]; jb: number } {
   const b = floorThickness(p);
-  const dz = q === 'export' ? DZ_EXPORT : DZ_PREVIEW;
-  const nzMax = q === 'export' ? NZ_MAX_EXPORT : NZ_MAX_PREVIEW;
+  const surf = hasSurface(p);
+  const dz = q === 'export' ? DZ_EXPORT : surf ? DZ_SURFACE_PREVIEW : DZ_PREVIEW;
+  const nzMax = q === 'export' ? NZ_MAX_EXPORT : surf ? NZ_SURFACE_MAX_PREVIEW : NZ_MAX_PREVIEW;
   const z = [0];
   if (p.chamfer > 0) z.push(p.chamfer);
   const jb = z.length;
@@ -31,9 +39,18 @@ export function zLevels(p: VaseParams, q: Quality): { z: number[]; jb: number } 
 }
 
 export function thetaCount(p: VaseParams, q: Quality): number {
-  const base = q === 'export' ? N_THETA_EXPORT : N_THETA_PREVIEW;
-  const k = patternCount(p.pattern);
-  return Math.ceil(base / k) * k;
+  const patK = patternCount(p.pattern);
+  if (!hasSurface(p)) {
+    const base = q === 'export' ? N_THETA_EXPORT : N_THETA_PREVIEW;
+    return Math.ceil(base / patK) * patK;
+  }
+  const base = q === 'export' ? N_THETA_SURFACE_EXPORT : N_THETA_SURFACE_PREVIEW;
+  const nMax = q === 'export' ? N_THETA_SURFACE_MAX_EXPORT : N_THETA_SURFACE_MAX_PREVIEW;
+  const surfK = p.surface!.kind === 'glatt' ? 1 : p.surface!.density;
+  const lcm = (patK * surfK) / gcd(patK, surfK);
+  const step = lcm <= nMax ? lcm : patK;
+  const n = Math.ceil(base / step) * step;
+  return n <= nMax ? n : Math.floor(nMax / step) * step;
 }
 
 export function buildMesh(p: VaseParams, q: Quality = 'export'): Mesh {
@@ -50,7 +67,8 @@ export function buildMesh(p: VaseParams, q: Quality = 'export'): Mesh {
 
   for (let j = 0; j < nO; j++) {
     const ring = outerRing(ctx, zOut[j]!, N);
-    for (let i = 0; i < N; i++) pos.set([ring.x[i]!, ring.y[i]!, zOut[j]!], O(j, i) * 3);
+    const out = surfaceOuterPoints(ctx, ring);
+    for (let i = 0; i < N; i++) pos.set([out.x[i]!, out.y[i]!, zOut[j]!], O(j, i) * 3);
     if (j >= jb) {
       const { qx, qy } = innerPoints(ring, w);
       for (let i = 0; i < N; i++) pos.set([qx[i]!, qy[i]!, zOut[j]!], I(j - jb, i) * 3);

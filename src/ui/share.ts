@@ -15,7 +15,12 @@ const VERSION = 1;
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
-const body = (d: Draft) => ({ app: APP, v: VERSION, params: d.params, templateId: d.templateId, material: d.material, purpose: d.purpose, potMm: d.potMm, color: d.color, name: d.name });
+const body = (d: Draft, compact = false) => {
+  const params = compact && d.params.surface?.kind === 'glatt'
+    ? (({ surface: _s, ...rest }) => rest)(d.params)
+    : d.params;
+  return { app: APP, v: VERSION, params, templateId: d.templateId, material: d.material, purpose: d.purpose, potMm: d.potMm, color: d.color, name: d.name };
+};
 
 /** Text (Hash oder Datei) → geprüfter Entwurf. Wirft mit verständlicher Meldung. */
 function fromText(text: string): Draft {
@@ -32,7 +37,7 @@ function fromText(text: string): Draft {
   return { params: parseParams(data.params), templateId, material, purpose, potMm, color, name };
 }
 
-export const encodeHash = (d: Draft) => `#d=${b64(deflateSync(strToU8(JSON.stringify(body(d)))))}`;
+export const encodeHash = (d: Draft) => `#d=${b64(deflateSync(strToU8(JSON.stringify(body(d, true)))))}`;
 export function decodeHash(hash: string): Draft | null {
   const m = /^#d=([A-Za-z0-9_-]+)$/.exec(hash);
   if (!m) return null;

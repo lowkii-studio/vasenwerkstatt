@@ -26,7 +26,15 @@ test('A7: kein Entwickler-Jargon in den sichtbaren Texten', async ({ page }) => 
   const grab = async () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('body *')]
     .filter((e) => !e.children.length && e.textContent!.trim() && getComputedStyle(e).display !== 'none' && !e.closest('script, style')).map((e) => e.textContent!.trim()).concat([...document.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')!)));
   const texts = new Set<string>();
-  for (const step of [async () => {}, async () => page.locator('[data-tool=draw]').click(), async () => page.locator('[data-tool=twist]').click(), async () => page.locator('input[name=purpose][value=orchidee]').check({ force: true }), async () => page.locator('details.precise summary').first().click()]) {
+  for (const step of [
+    async () => {},
+    async () => page.locator('[data-tool=draw]').click(),
+    async () => page.locator('[data-tool=twist]').click(),
+    async () => page.locator('input[name=purpose][value=orchidee]').check({ force: true }),
+    async () => page.locator('input[name=surface][value=kawung]').check({ force: true }),
+    async () => page.locator('input[name=material][value=abs]').check({ force: true }),
+    async () => page.locator('details.precise summary').first().click(),
+  ]) {
     await step(); await page.waitForTimeout(1200);
     (await grab()).forEach((t) => texts.add(t));
   }

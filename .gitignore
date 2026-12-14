@@ -5,3 +5,8 @@ test-results
 playwright-report
 .DS_Store
 .claude/
+docs/media/*.HEIC
+docs/media/*.MOV
+docs/media/*.mov
+docs/media/*.3mf
+docs/media/out/

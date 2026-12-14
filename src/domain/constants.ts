@@ -18,6 +18,22 @@ export const NZ_MAX_EXPORT = 500;
 export const DZ_PREVIEW = 1.5;
 export const NZ_MAX_PREVIEW = 160;
 
+// Netzauflösung bei aktivem Oberflächenmuster (Plan 3.4, Revision 5)
+export const N_THETA_SURFACE_EXPORT = 384;
+export const N_THETA_SURFACE_PREVIEW = 192;
+export const N_THETA_SURFACE_MAX_EXPORT = 512;
+export const N_THETA_SURFACE_MAX_PREVIEW = 256;
+export const DZ_SURFACE_PREVIEW = 1.0;
+export const NZ_SURFACE_MAX_PREVIEW = 200;
+
+// Oberflächenmuster (Plan 3.2a, Revision 5)
+export const SURFACE_DEPTH_MIN = 0.2;
+export const SURFACE_DEPTH_MAX = 1.4;
+export const SURFACE_DENSITY_MIN = 6;
+export const SURFACE_DENSITY_MAX = 36;
+export const SURFACE_FADE_BOT_MAX_MM = 6;
+export const SURFACE_FADE_TOP_MM = 2;
+
 // Wandprüfungen (Plan 3.3)
 export const KAPPA_SAFETY = 1.05;
 export const INNER_RADIUS_MIN = 2.0;
@@ -40,9 +56,11 @@ export const DENSITY_PLA = 1.24; // g/cm³
 export const DENSITY_WATER = 1.0;
 export const WATER_FILL = 0.8;
 
-// Innentopf (Plan 3.10, Stufe 2): Kegeltopf, steht auf dem Innenboden
+// Innentopf (Plan 3.10, Stufe 2): Kegeltopf
 export const POT_BOTTOM_RATIO = 0.7;   // Bodendurchmesser / Randdurchmesser
-export const POT_HEIGHT_RATIO = 0.8;   // Topfhöhe / Randdurchmesser
+export const POT_HEIGHT_RATIO = 0.8;   // Topfhöhe / Randdurchmesser (Standard-Übertopf)
 export const POT_CLEARANCE_MM = 2;     // Luft zur Innenwand
 export const POT_MM_MIN = 60;
 export const POT_MM_MAX = 250;
+export const ORCHID_BOTTOM_GAP_MM = 20; // Platz unter dem Orchideentopf (Wurzeln & Abtropfwasser)
+export const ORCHID_HEIGHT_RATIO = 1.0; // Orchideentöpfe sind meist so hoch wie ihr Randdurchmesser

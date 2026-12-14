@@ -2,9 +2,11 @@
 import { z } from 'zod';
 import {
   BOTTOM_LAYERS_MAX, BOTTOM_LAYERS_MIN, H_MAX, H_MIN, LAYER_MM, NOZZLE_LINE_MM, PROFILE_DT_MIN,
-  PROFILE_POINTS_MAX, PROFILE_POINTS_MIN, R_MAX, R_MIN, WALLS_MAX, WALLS_MIN,
+  PROFILE_POINTS_MAX, PROFILE_POINTS_MIN, R_MAX, R_MIN, SURFACE_DENSITY_MAX, SURFACE_DENSITY_MIN,
+  SURFACE_DEPTH_MAX, SURFACE_DEPTH_MIN, WALLS_MAX, WALLS_MIN,
 } from './constants';
 import type { PatternSpec } from './pattern';
+import { ACTIVE_SURFACE_KINDS, type SurfaceSpec } from './surface';
 
 const int = (a: number, b: number) => z.number().int().min(a).max(b);
 const num = (a: number, b: number) => z.number().min(a).max(b);
@@ -28,11 +30,23 @@ const profileSchema = z
     }
   });
 
+const surfaceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('glatt') }),
+  ...ACTIVE_SURFACE_KINDS.map((kind) =>
+    z.object({
+      kind: z.literal(kind),
+      depth: num(SURFACE_DEPTH_MIN, SURFACE_DEPTH_MAX),
+      density: int(SURFACE_DENSITY_MIN, SURFACE_DENSITY_MAX),
+    }),
+  ),
+]).default({ kind: 'glatt' });
+
 export const vaseParamsSchema = z
   .object({
     H: num(H_MIN, H_MAX),
     profile: profileSchema,
     pattern: patternSchema,
+    surface: surfaceSchema,
     twistDeg: num(-360, 360),
     twistEase: z.enum(['linear', 'smooth']),
     walls: int(WALLS_MIN, WALLS_MAX),
@@ -45,12 +59,16 @@ export const vaseParamsSchema = z
     }
   });
 
-export type VaseParams = z.infer<typeof vaseParamsSchema> & { pattern: PatternSpec };
+export type VaseParams = Omit<z.infer<typeof vaseParamsSchema>, 'pattern' | 'surface'> & {
+  pattern: PatternSpec;
+  surface?: SurfaceSpec;
+};
 
 const LABEL: Record<string, string> = {
-  H: 'Höhe', profile: 'Profil', pattern: 'Grundmuster', twistDeg: 'Drehung', twistEase: 'Drehungsverlauf',
+  H: 'Höhe', profile: 'Profil', pattern: 'Grundmuster', surface: 'Oberfläche', twistDeg: 'Drehung', twistEase: 'Drehungsverlauf',
   walls: 'Wände', bottomLayers: 'Bodenschichten', chamfer: 'Bettfase', t: 'Profilhöhe', r: 'Profilbreite',
   kind: 'Muster', n: 'Ecken', lambda: 'Verrundung', k: 'Anzahl', a: 'Tiefe', mu: 'Spitzenrundung', delta: 'Taltiefe', z: 'Zähne', gamma: 'Flankensteilheit',
+  depth: 'Tiefe', density: 'Dichte',
 };
 
 /** Verständliche deutsche Meldung (kein Zod-Englisch in der Oberfläche). */

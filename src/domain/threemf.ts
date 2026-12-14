@@ -63,7 +63,10 @@ export function exportThreeMF(p: VaseParams, templateName = 'eigene Form'): Expo
   for (const i of issues) problems.push(i.message);
   const mesh = buildMesh(p, 'export');
   const size = bbox(mesh).size;
-  if (size.some((s) => s > H_MAX + 1e-6)) problems.push('Die Vase passt nicht auf das Druckbett (höchstens 250 mm in jede Richtung).');
+  if (size.some((s) => s > H_MAX + 1e-6)) {
+    const hasRelief = !!p.surface && p.surface.kind !== 'glatt';
+    problems.push(`Die Vase passt nicht auf das Druckbett (höchstens 250 mm in jede Richtung)${hasRelief ? ' – Breite, Höhe oder Mustertiefe verringern' : ''}.`);
+  }
   const st = stability(p, mesh);
   if (st.alpha < ALPHA_MIN_DEG) problems.push(`Die Vase kippt zu leicht (${st.alpha.toFixed(0)}°, ${st.critical}). Den Fuß verbreitern oder die Vase niedriger machen.`);
   if (problems.length) throw new Error(problems.join(' '));

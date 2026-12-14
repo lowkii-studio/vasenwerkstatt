@@ -2,6 +2,10 @@
 
 In der ausgelieferten App enthalten:
 
+## Bambu Studio Prozess-Parameterdaten (2.9.2.62)
+
+Für den Download kompatibler Bambu-Studio-Prozessprofile nutzt die Anwendung einen Konfigurationsschlüssel-Rahmen (Parameter-Schlüsselnamen und Standardwerte aus einem exportierten Benutzerprofil für Bambu Studio 2.9.2.62, [Bambu Studio](https://github.com/bambulab/BambuStudio), AGPL-3.0). Es wird kein Programmcode aus Bambu Studio eingebunden; eigene Profilwerte der Vasenwerkstatt werden beim Export eingetragen.
+
 ## three 0.187.0 (3D-Darstellung) · MIT
 
 ```text

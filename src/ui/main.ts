@@ -8,23 +8,26 @@ import iconTrash from '@phosphor-icons/core/assets/light/trash-light.svg?raw';
 import iconOk from '@phosphor-icons/core/assets/light/check-circle-light.svg?raw';
 import iconWarn from '@phosphor-icons/core/assets/light/warning-light.svg?raw';
 import iconInfo from '@phosphor-icons/core/assets/light/info-light.svg?raw';
-import { ALPHA_MIN_DEG } from '../domain/constants';
+import { ALPHA_MIN_DEG, POT_MM_MAX, POT_MM_MIN, SURFACE_DENSITY_MAX, SURFACE_DENSITY_MIN, SURFACE_DEPTH_MAX, SURFACE_DEPTH_MIN } from '../domain/constants';
+import { buildFilamentProfile, buildProcessProfile, type ProcessVariant } from '../domain/bambu-profile';
+import { baseArea } from '../domain/measure';
 import type { VaseParams } from '../domain/params';
 import { fitPattern, relaxPattern, widenNeck } from '../domain/pattern-fit';
 import { parseParams } from '../domain/params';
 import { insertPointOnCurve, makeProfile, scaleBoth, scaleWidth, type ProfilePoint } from '../domain/profile';
 import { widenFootToTarget } from '../domain/stability';
 import { makeSupportFree, stretchHeight } from '../domain/support-assist';
+import { SURFACE_DEFAULTS, type SurfaceKind } from '../domain/surface';
 import { exportThreeMF, slug } from '../domain/threemf';
 import { TEMPLATES } from '../domain/templates';
 import { analyze, type Analysis } from './analysis';
 import { COLORS, filamentMeters, MATERIALS } from './materials';
 import { evalPattern } from '../domain/pattern';
 import { PATTERNS } from './pattern-config';
+import { SURFACE_CATEGORIES, SURFACE_OPTIONS, SURFACE_SMOOTH, surfaceName, surfaceThumb } from './surface-config';
 import { createEditor } from './profile-editor';
 import { createPreview, type Preview } from './preview3d';
 import iconReset from '@phosphor-icons/core/assets/light/crosshair-light.svg?raw';
-import { POT_MM_MAX, POT_MM_MIN } from '../domain/constants';
 import { fitToPurpose, potDefault, purposeIssues, purposeOf, PURPOSES, type PurposeIssue } from '../domain/purposes';
 import { cleanName, decodeFile, decodeHash, encodeFile, encodeHash } from './share';
 import { defaultSnapshot, Store } from './state';
@@ -42,6 +45,7 @@ const store = new Store(fromHash ? { params: fromHash.params, templateId: fromHa
 const root = document.getElementById('app')!;
 let analysis: Analysis = analyze(store.cur.params);
 let notice = '';
+let profStatus = '';
 let busy = false;
 let dragging = false;
 let lastLive = '';
@@ -68,6 +72,8 @@ const width = (p: VaseParams) => 2 * makeProfile(p.profile).maxR;
 function getField(p: VaseParams, k: string): number | string {
   if (k === 'potMm') return potMm;
   if (k === 'width') return Math.round(width(p) * 10) / 10;
+  if (k === 'surf.depth') return p.surface && p.surface.kind !== 'glatt' ? p.surface.depth : 0.8;
+  if (k === 'surf.density') return p.surface && p.surface.kind !== 'glatt' ? p.surface.density : 12;
   if (k.startsWith('pat.')) return (p.pattern as unknown as Record<string, number>)[k.slice(4)]!;
   if (k.startsWith('pt.')) {
     const [, i, what] = k.split('.');
@@ -78,6 +84,9 @@ function getField(p: VaseParams, k: string): number | string {
 }
 function setField(p: VaseParams, k: string, v: number | string): VaseParams {
   if (k === 'width') return { ...p, profile: scaleWidth(p.profile, Number(v) / width(p)) };
+  if (k.startsWith('surf.') && p.surface && p.surface.kind !== 'glatt') {
+    return { ...p, surface: { ...p.surface, [k.slice(5)]: Number(v) } };
+  }
   if (k.startsWith('pat.')) return { ...p, pattern: { ...p.pattern, [k.slice(4)]: Number(v) } as VaseParams['pattern'] };
   if (k.startsWith('pt.')) {
     const [, i, what] = k.split('.');
@@ -104,9 +113,10 @@ const designName = () => (store.cur.templateId === null && draftName.trim() ? dr
 // ---------- HTML-Bausteine ----------
 const fmtVal = (v: number, step: number, unit: string) => `${de(v, step < 1 ? (step < 0.1 ? 2 : 1) : 0)}${unit ? ' ' + unit : ''}`;
 /** Schieberegler mit sichtbarem Wert (keine Eingabefelder im Alltag). */
-function numField(k: string, label: string, v: number, min: number, max: number, step: number, unit = ''): string {
+const surfValText = (k: string, v: number) => (k === 'surf.depth' ? `${de(v, 1)} Millimeter` : k === 'surf.density' ? `${Math.round(v)} Wiederholungen` : '');
+function numField(k: string, label: string, v: number, min: number, max: number, step: number, unit = '', valueText = ''): string {
   return `<div class="field"><label for="f-${k}">${label} <output data-out="${k}" data-step="${step}" data-unit="${unit}" for="f-${k}">${fmtVal(v, step, unit)}</output></label>
-<input type="range" id="f-${k}" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}" class="slider"></div>`;
+<input type="range" id="f-${k}" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}"${valueText ? ` aria-valuetext="${esc(valueText)}"` : ''} class="slider"></div>`;
 }
 /** Zahlenfeld nur im Bereich „Genau einstellen“. */
 function preciseField(k: string, label: string, v: number, min: number, max: number, step: number, unit = ''): string {
@@ -129,6 +139,17 @@ function patternPicker(cur: VaseParams['pattern']): string {
   return PATTERNS.map((x) => `<label class="choice seg pat"><input type="radio" name="pattern" value="${x.kind}"${x.kind === cur.kind ? ' checked' : ''}><span class="choice-body">${patternThumb(x.kind === cur.kind ? cur : x.start)}<span class="choice-title">${esc(x.name)}</span></span></label>`).join('');
 }
 
+function surfacePicker(cur: VaseParams['surface']): string {
+  const curKind = cur?.kind ?? 'glatt';
+  const card = (kind: SurfaceKind, name: string, note: string) =>
+    `<label class="choice surf"><input type="radio" name="surface" value="${kind}"${kind === curKind ? ' checked' : ''} aria-describedby="surf-desc-${kind}"><span class="choice-body surf-card">${surfaceThumb(kind)}<span class="surf-text"><span class="choice-title">${esc(name)}</span><span class="choice-note" id="surf-desc-${kind}">${esc(note)}</span></span></span></label>`;
+  const cats = SURFACE_CATEGORIES.map((cat) => {
+    const items = SURFACE_OPTIONS.filter((o) => o.category === cat.id);
+    return `<div class="surf-cat"><h3 class="surf-cat-title">${esc(cat.title)}</h3><div class="surf-grid">${items.map((o) => card(o.kind, o.name, o.note)).join('')}</div></div>`;
+  }).join('');
+  return `<fieldset class="surfaces"><legend>Oberflächenstruktur der Außenwand</legend>${card(SURFACE_SMOOTH.kind, SURFACE_SMOOTH.name, SURFACE_SMOOTH.note)}${cats}</fieldset>`;
+}
+
 function sheetHtml(): string {
   const { params: p, templateId } = store.cur;
   const pat = PATTERNS.find((x) => x.kind === p.pattern.kind)!;
@@ -139,13 +160,16 @@ function sheetHtml(): string {
 <td><input type="number" aria-label="Punkt ${i + 1}: Breite in Millimetern" data-k="pt.${i}.w" min="10" max="250" step="0.5" value="${getField(p, `pt.${i}.w`)}"></td>
 <td>${edge || p.profile.length <= 2 ? '' : `<button type="button" class="btn btn-quiet" data-act="del-pt" data-i="${i}">${icon(iconTrash)}<span class="sr-only">Punkt ${i + 1} entfernen</span></button>`}</td></tr>`;
   }).join('');
+  const isSmooth = !p.surface || p.surface.kind === 'glatt';
+  const surfDepth = getField(p, 'surf.depth') as number;
+  const surfDensity = getField(p, 'surf.density') as number;
   return `
-<nav class="steps" aria-label="Schritte"><ol>${['Zweck', 'Form', 'Profil', 'Muster', 'Maße'].map((label, i) => `<li><a href="#h-${i}" data-act="goto" data-v="h-${i}"><span class="num" aria-hidden="true">${i + 1}</span>${label}</a></li>`).join('')}<li><a href="#h-5" data-act="goto" data-v="h-5">Download</a></li></ol></nav>
+<nav class="steps" aria-label="Schritte"><ol>${['Zweck', 'Form', 'Profil', 'Muster', 'Oberfläche', 'Maße'].map((label, i) => `<li><a href="#h-${i}" data-act="goto" data-v="h-${i}"><span class="num" aria-hidden="true">${i + 1}</span>${label}</a></li>`).join('')}<li><a href="#h-6" data-act="goto" data-v="h-6">Download</a></li></ol></nav>
 <section class="step" aria-labelledby="h-0"><h2 id="h-0"><span class="num">1</span>Wofür?</h2>
   <fieldset class="templates"><legend>Was soll die Vase können?</legend>${radio('purpose', PURPOSES.map((x) => ({ v: x.id, label: x.name, note: x.note })), purposeId, 'card')}</fieldset>
   ${purposeOf(purposeId).pot ? `<fieldset class="segs"><legend>Welchen Innentopf nutzt du? (Randdurchmesser)</legend>${radio('pot', purposeOf(purposeId).pot!.sizesMm.map((m) => ({ v: String(m), label: `${de(m / 10, m % 10 ? 1 : 0)} cm` })), String(potMm), 'seg')}</fieldset>
   ${numField('potMm', 'Anderes Maß', potMm, POT_MM_MIN, POT_MM_MAX, 5, 'mm')}
-  <p class="hint">Gängige Topfgrößen im Handel. Gerechnet wird mit einem Kegeltopf (Boden 70 % des Randes, Höhe 80 % des Randdurchmessers) und 2 mm Luft zur Wand. Miss deinen Topf am oberen Rand nach.</p>` : ''}
+  <p class="hint">Gängige Topfgrößen im Handel. Gerechnet wird mit einem Kegeltopf (Boden 70 % des Randes, Höhe ${purposeId === 'orchidee' ? '100 % des Randdurchmessers plus 2 cm Luft darunter' : '80 % des Randdurchmessers'}) und 2 mm Luft zur Wand. Miss deinen Topf am oberen Rand nach.</p>` : ''}
 </section>
 <section class="step" aria-labelledby="h-1"><h2 id="h-1"><span class="num">2</span>Grundform</h2>
   <fieldset class="templates"><legend>Vorlage zum Starten</legend>${radio('tpl', [...TEMPLATES.map((t) => ({ v: t.id, label: t.name, note: (purposeOf(purposeId).templates.includes(t.id) ? 'Passt zu deinem Zweck. ' : '') + t.note })), { v: 'own', label: templateId === null && draftName.trim() ? draftName.trim() : 'Eigene Form', note: templateId === null ? 'Dein Entwurf: Du hast eine Vorlage verändert oder selbst gezeichnet.' : 'Selbst zeichnen: Linie von unten nach oben ziehen, mit Maus, Stift oder Finger.' }], templateId ?? 'own', 'card')}</fieldset>
@@ -160,7 +184,15 @@ function sheetHtml(): string {
   ${pat.controls.map((c) => numField(`pat.${c.key}`, c.label, getField(p, `pat.${c.key}`) as number, c.min, c.max, c.step)).join('')}
   ${numField('twistDeg', 'Drehung über die Höhe', p.twistDeg, -360, 360, 5, '°')}
 </section>
-<section class="step" aria-labelledby="h-4"><h2 id="h-4"><span class="num">5</span>Maße</h2>
+<section class="step" aria-labelledby="h-4"><h2 id="h-4"><span class="num">5</span>Oberfläche</h2>
+  <p class="lead">Verfeinere die Außenseite mit einer Struktur. Die Innenwand bleibt glatt und trägt alle Wandbahnen; jedes Muster druckt ohne Stützen.</p>
+  ${surfacePicker(p.surface)}
+  <div class="surf-controls"${isSmooth ? ' hidden' : ''}>
+    ${numField('surf.depth', 'Tiefe', surfDepth, SURFACE_DEPTH_MIN, SURFACE_DEPTH_MAX, 0.1, 'mm', surfValText('surf.depth', surfDepth))}
+    ${numField('surf.density', 'Dichte (Wiederholungen)', surfDensity, SURFACE_DENSITY_MIN, SURFACE_DENSITY_MAX, 1, '', surfValText('surf.density', surfDensity))}
+  </div>
+</section>
+<section class="step" aria-labelledby="h-5"><h2 id="h-5"><span class="num">6</span>Maße</h2>
   <p class="lead">Wände und Boden stellt die Werkstatt selbst ein: ${p.walls} Bahnen (${de(p.walls * 0.42, 2)} mm) und ${p.bottomLayers} Bodenschichten, so ist die Vase für Wasser ausgelegt.</p>
   <label class="check"><input type="checkbox" name="ratio"${keepRatio ? ' checked' : ''}> Proportional: Höhe und Breite zusammen ändern</label>
   ${numField('H', 'Höhe', p.H, 20, 250, 1, 'mm')}
@@ -181,7 +213,7 @@ function sheetHtml(): string {
 </details>
 <p class="hint foot">Wandstärke ${de(p.walls * 0.42, 2)} mm, Boden ${de(p.bottomLayers * 0.2, 1)} mm.</p>
 <div class="output">
-<section class="step" aria-labelledby="h-5"><h2 id="h-5">Drucken &amp; Herunterladen</h2>
+<section class="step" aria-labelledby="h-6"><h2 id="h-6"><span class="num">7</span>Drucken &amp; Herunterladen</h2>
   <div id="export-panel"></div>
 </section>
 <section class="step" aria-labelledby="h-7"><h2 id="h-7">Entwurf sichern &amp; teilen</h2>
@@ -202,7 +234,7 @@ function statusHtml(a: Analysis, p: VaseParams): string {
     chip(sup === 'ohne-stuetzen' ? true : sup === 'grenzbereich' ? 'warn' : false, supText),
     ...a.walls.map((w) => chip(false, w.message)),
     ...pIssues.map((i) => chip(false, i.message)),
-    ...(a.fitsBed ? [] : [chip(false, 'Die Vase passt nicht auf das Druckbett (höchstens 250 mm).')]),
+    ...(a.fitsBed ? [] : [chip(false, `Die Vase passt nicht auf das Druckbett (höchstens 250 mm)${p.surface && p.surface.kind !== 'glatt' ? ' – Breite, Höhe oder Mustertiefe verringern' : ''}.`)]),
   ];
   const fixes: string[] = [];
   if (!stand) {
@@ -220,6 +252,10 @@ function exportHtml(a: Analysis, p: VaseParams): string {
   const mat = MATERIALS.find((m) => m.id === materialId)!;
   const grams = a.volumeCm3 * mat.density, meters = filamentMeters(grams, mat.density);
   const stuetzen = a.support === 'mit-stuetzen' ? 'Baumstützen (Tree) aktivieren' : 'aus';
+  const hasSurf = !!p.surface && p.surface.kind !== 'glatt';
+  const filamentBtn = materialId === 'abs' || materialId === 'asa'
+    ? `<p class="warn-note">${icon(iconWarn)}<span><strong>Kein Profil für den offenen Bambu Lab A1:</strong> ${esc(mat.name)} verzieht sich ohne geschlossenes Gehäuse und dünstet aus. Empfohlene Alternative: PETG.</span></p>`
+    : `<button type="button" class="btn" data-act="dl-filament"${problems ? ' aria-disabled="true" aria-describedby="export-why"' : ''}>${icon(iconDownload)}Filament-Einstellung für ${buildFilamentProfile(materialId)?.label ?? ''}</button>`;
   return `<div class="read"><dl class="summary">
 <div><dt>Außenmaße</dt><dd>${de(a.size[0], 0)} × ${de(a.size[1], 0)} × ${de(a.size[2], 0)} mm</dd></div>
 <div><dt>Fassungsvermögen</dt><dd>ca. ${de(a.capacityMl, 0)} ml (laut Berechnung)</dd></div>
@@ -230,10 +266,20 @@ function exportHtml(a: Analysis, p: VaseParams): string {
 <details class="precise tips"${tipsOpen ? ' open' : ''}><summary>Was bei ${esc(mat.name)} zu tun ist</summary><ul class="settings">${mat.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>
 ${a.support === 'mit-stuetzen' ? `<p class="hint">Die Filamentmenge enthält keine Stützen. Wie viel Stützmaterial dazukommt, zeigt der Slicer nach dem Berechnen. Es hängt von der Art der Stützen ab (Baumstützen brauchen meist weniger als normale).</p>` : `<p class="hint">Ohne Stützen. Die Menge ist ohne Rand (Brim) und Reinigungsabfall gerechnet; der Slicer zeigt den genauen Wert.</p>`}
 <div class="read"><h3>Einstellungen in Bambu Studio</h3>
-<ul class="settings"><li>Wandlinien: ${p.walls}</li><li>Bodenschichten: ${p.bottomLayers} bei 0,20 mm Schichthöhe, ${Math.ceil(p.bottomLayers * 0.2 / 0.16)} bei 0,16 mm</li><li>Deckschichten: 4</li><li>Füllung: Standard lassen</li><li>Stützen: ${stuetzen}</li></ul></div>
+<ul class="settings"><li>Wandlinien: ${p.walls}</li><li>Bodenschichten: ${p.bottomLayers} bei 0,20 mm Schichthöhe, ${Math.ceil((p.bottomLayers * 0.2) / 0.16 - 1e-9)} bei 0,16 mm</li><li>Deckschichten: 4</li><li>Füllung: Standard lassen</li><li>Stützen: ${stuetzen}</li></ul></div>
 <p class="warn-note">${icon(iconInfo)}<span>Gedruckte Gefäße sind nicht für Getränke oder Lebensmittel geeignet. Vor dem ersten Befüllen mit Blumenwasser auf Dichtheit testen.</span></p>
 <button type="button" class="btn btn-primary" data-act="export"${problems ? ' aria-disabled="true" aria-describedby="export-why"' : ''}>${icon(iconDownload)}3MF herunterladen</button>
-${problems ? `<p id="export-why" class="hint">Der Export ist gesperrt, solange oben ein Problem steht.</p>` : ''}`;
+${problems ? `<p id="export-why" class="hint">Der Export ist gesperrt, solange oben ein Problem steht.</p>` : ''}
+<div class="profile-downloads" role="group" aria-labelledby="prof-dl-title" aria-describedby="prof-dl-hint">
+  <h3 id="prof-dl-title">Passende Druckprofile für Bambu Studio (A1)</h3>
+  <div class="prof-btns">
+    <button type="button" class="btn" data-act="dl-proc-020"${problems ? ' aria-disabled="true" aria-describedby="export-why"' : ''}>${icon(iconDownload)}Druckprofil 0,20 mm (effizient, für Vasen)${!hasSurf ? ' · Empfohlen' : ''}</button>
+    <button type="button" class="btn" data-act="dl-proc-016"${problems ? ' aria-disabled="true" aria-describedby="export-why"' : ''}>${icon(iconDownload)}Druckprofil 0,16 mm (feine Muster)${hasSurf ? ' · Empfohlen' : ''}</button>
+    ${filamentBtn}
+  </div>
+  <p id="prof-dl-hint" class="hint">In Bambu Studio über <em>Datei → Importieren → Konfigurationen</em> laden. Für Wasser ausgelegt – vor dem ersten Befüllen trotzdem 24 Stunden testen.</p>
+  <p id="prof-dl-status" class="hint prof-status" role="status" aria-live="polite">${esc(profStatus)}</p>
+</div>`;
 }
 
 /** Farbknopf an der Vorschau auf die gewählte Farbe stellen. */
@@ -260,7 +306,8 @@ let mini = false;
 function draw(): void {
   const { params: p } = store.cur;
   const tName = designName();
-  root.querySelector('#stage-label')!.textContent = `Vase ${tName}: ${de(p.H)} mm hoch, ${de(width(p))} mm breit, Muster ${PATTERNS.find((x) => x.kind === p.pattern.kind)!.name}, Drehung ${p.twistDeg}°. Fasst ca. ${de(analysis.capacityMl, 0)} ml.`;
+  const surfTxt = p.surface && p.surface.kind !== 'glatt' ? `, Oberfläche ${surfaceName(p.surface.kind)}` : '';
+  root.querySelector('#stage-label')!.textContent = `Vase ${tName}: ${de(p.H)} mm hoch, ${de(width(p))} mm breit, Muster ${PATTERNS.find((x) => x.kind === p.pattern.kind)!.name}${surfTxt}, Drehung ${p.twistDeg}°. Fasst ca. ${de(analysis.capacityMl, 0)} ml.`;
   root.querySelector('#stage-facts')!.innerHTML = `<li>${de(p.H)} mm hoch</li><li>${de(width(p))} mm breit</li><li>ca. ${de(analysis.capacityMl, 0)} ml</li>`;
   showColor();
   if (preview) { const r = preview.update(analysis.mesh, p.chamfer, root.querySelector('#stage-label')!.textContent!, COLORS.find((c) => c.id === colorId)!.hex); root.querySelector<HTMLElement>('#view3d-legend')!.hidden = !(r.flagged && analysis.support === 'mit-stuetzen'); }
@@ -285,6 +332,8 @@ function syncInputs(): void {
     if (el === document.activeElement && el instanceof HTMLInputElement && el.type === 'number') return;
     const v = getField(p, el.dataset.k!);
     if (String(el.value) !== String(v)) el.value = String(v);
+    const vt = surfValText(el.dataset.k!, Number(v));
+    if (vt) el.setAttribute('aria-valuetext', vt);
   });
   root.querySelectorAll<HTMLElement>('[data-out]').forEach((o) => { o.textContent = fmtVal(Number(getField(p, o.dataset.out!)), Number(o.dataset.step), o.dataset.unit ?? ''); });
   const foot = root.querySelector<HTMLElement>('.foot');
@@ -374,7 +423,7 @@ function spy(): void {
   const line = sheet.getBoundingClientRect().top + sheet.clientHeight / 3;
   const end = sheet.scrollTop + sheet.clientHeight >= sheet.scrollHeight - 4;
   let cur = 0;
-  for (let i = 0; i <= 5; i++) if (end ? i === 5 : (sheet.querySelector(`#h-${i}`)?.getBoundingClientRect().top ?? Infinity) <= line) cur = i;
+  for (let i = 0; i <= 6; i++) if (end ? i === 6 : (sheet.querySelector(`#h-${i}`)?.getBoundingClientRect().top ?? Infinity) <= line) cur = i;
   sheet.querySelectorAll('.steps a').forEach((a, i) => { if (i === cur) a.setAttribute('aria-current', 'step'); else a.removeAttribute('aria-current'); });
 }
 
@@ -392,7 +441,7 @@ function labelGroups(): void {
   // Reine Texte per Tab erreichbar machen: VoiceOver-Nutzung mit der Tab-Taste überspringt sie sonst.
   root.querySelectorAll<HTMLElement>('#sheet :is(.lead, .hint, .warn-note, .read)').forEach((el, n) => {
     el.id ||= `read-${n}`; el.tabIndex = 0; el.setAttribute('role', 'group');
-    const h = el.querySelector('.summary') ? 'h-5 ' : '';
+    const h = el.querySelector('.summary') ? 'h-6 ' : '';
     el.setAttribute('aria-labelledby', h + el.id);
   });
 }
@@ -422,6 +471,15 @@ function renderSheet(): void {
 function tryStore(params: unknown, templateId: string | null, record: boolean, structural: boolean): boolean {
   try { store.set(params, templateId, record); notice = ''; refresh(structural); return true; }
   catch (e) { notice = (e as Error).message; refresh(true); return false; }
+}
+
+function downloadProcess(variant: ProcessVariant): void {
+  const { params: p } = store.cur;
+  const smallBase = Math.sqrt((4 * baseArea(analysis.mesh)) / Math.PI) < 25;
+  const res = buildProcessProfile(p, { variant, support: analysis.support, smallBase });
+  download(res.json + '\n', 'application/json', res.filename);
+  profStatus = `Druckprofil ${variant === '020' ? '0,20' : '0,16'} mm für Bambu Studio heruntergeladen.`;
+  const s = root.querySelector('#prof-dl-status'); if (s) s.textContent = profStatus;
 }
 
 // ---------- Aktionen ----------
@@ -482,6 +540,15 @@ const ACTIONS: Record<string, (t: HTMLElement) => void | Promise<void>> = {
     if (r) { tryStore(r.params, null, true, true); notice = `${r.messages.join(' ')} Rückgängig mit der Schaltfläche oben.`; }
     else notice = 'Strecken reicht nicht: Die Vase würde höher als 250 mm. Die Schulter flacher zeichnen.';
   }),
+  'dl-proc-020': () => downloadProcess('020'),
+  'dl-proc-016': () => downloadProcess('016'),
+  'dl-filament': () => {
+    const res = buildFilamentProfile(materialId);
+    if (!res) return;
+    download(res.json + '\n', 'application/json', res.filename);
+    profStatus = `Filament-Einstellung (${res.label}) für Bambu Studio heruntergeladen.`;
+    const s = root.querySelector('#prof-dl-status'); if (s) s.textContent = profStatus;
+  },
   export: () => work('Bereite die Datei vor …', () => {
     if (analysis.walls.length || !analysis.fitsBed || analysis.stab.alpha < ALPHA_MIN_DEG) { notice = 'Der Export ist gesperrt, solange oben ein Problem steht.'; return; }
     try {
@@ -543,6 +610,8 @@ function build(): void {
     lastDrag = Date.now();
     if (!dragging) { store.mark(); dragging = true; }
     const k = el.dataset.k!;
+    const vt = surfValText(k, Number(el.value));
+    if (vt) el.setAttribute('aria-valuetext', vt);
     if (k === 'potMm') { potMm = Number(el.value); fixTried = null; syncHash(); refresh(false); return; }
     let { params: next, note } = userField(store.cur.params, k, el.value);
     if (k.startsWith('pat.')) {
@@ -569,6 +638,11 @@ function build(): void {
       if (el.name === 'color') { colorId = el.value; syncHash(); return draw(); }
       if (el.name === 'material') { materialId = el.value; syncHash(); return draw(); }
       if (el.name === 'pattern') return void tryStore({ ...store.cur.params, pattern: PATTERNS.find((x) => x.kind === el.value)!.start }, null, true, true);
+      if (el.name === 'surface') {
+        const kind = el.value as SurfaceKind;
+        const surface = kind === 'glatt' ? { kind: 'glatt' as const } : { kind, ...SURFACE_DEFAULTS[kind] };
+        return void tryStore({ ...store.cur.params, surface }, null, true, true);
+      }
       return void tryStore(setField(store.cur.params, el.name, el.value), null, true, true); // walls, bottomLayers
     }
     const k = el.dataset.k;
@@ -584,6 +658,7 @@ function build(): void {
   root.addEventListener('toggle', (e) => { { const d = e.target as HTMLDetailsElement; if (d.classList.contains('tips')) tipsOpen = d.open; else if (d.classList.contains('precise')) preciseOpen = d.open; } }, true);
   editor = createEditor(root.querySelector('#stage-draw')!, {
     params: () => store.cur.params,
+    pot: () => (purposeOf(purposeId).pot ? { potMm, purposeId } : null),
     set: (profile, o) => { if (o.drag) lastDrag = Date.now(); nextDelay = o.drag ? 300 : 0; return tryStore({ ...store.cur.params, profile }, null, o.record, o.structural); },
     setTwist: (deg, o) => { if (o.drag) lastDrag = Date.now(); nextDelay = o.drag ? 300 : 0; return tryStore({ ...store.cur.params, twistDeg: deg }, null, o.record, false); },
     mark: () => store.mark(),

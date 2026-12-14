@@ -1,7 +1,8 @@
 // Außenkontur je Höhenring, Normalen, Krümmung, exakter Innenversatz (Plan 3.2, 3.3).
 import { evalPattern } from './pattern';
 import { makeProfile, type Profile } from './profile';
-import type { VaseParams } from './params';
+import { surfaceOffset } from './surface';
+import { floorThickness, type VaseParams } from './params';
 
 export interface Ctx { p: VaseParams; prof: Profile }
 export interface Ring {
@@ -42,9 +43,28 @@ export function outerRing(ctx: Ctx, z: number, N: number): Ring {
   return ring;
 }
 
-/** Innenkontur Q = P − w·n (gleiche Punktzahl). */
+/** Innenkontur Q = P − w·n (gleiche Punktzahl, abgeleitet von R_base). */
 export function innerPoints(ring: Ring, w: number): { qx: Float64Array; qy: Float64Array } {
   const qx = new Float64Array(ring.N), qy = new Float64Array(ring.N);
   for (let i = 0; i < ring.N; i++) { qx[i] = ring.x[i]! - w * ring.nx[i]!; qy[i] = ring.y[i]! - w * ring.ny[i]!; }
   return { qx, qy };
+}
+
+/** Außenkontur mit Auswärts-Relief δ(θ − φ, z) ≥ 0 auf R_base (für das Außen-Mesh). */
+export function surfaceOuterPoints(ctx: Ctx, ring: Ring): { x: Float64Array; y: Float64Array } {
+  const { p } = ctx;
+  const spec = p.surface;
+  if (!spec || spec.kind === 'glatt') return { x: ring.x, y: ring.y };
+  const N = ring.N;
+  const phi = twistAt(p, ring.z / p.H);
+  const zFade0 = Math.max(p.chamfer, floorThickness(p));
+  const x = new Float64Array(N), y = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    const th = (2 * Math.PI * i) / N;
+    const d = surfaceOffset(spec, th - phi, ring.z, p.H, zFade0);
+    const rOut = ring.R[i]! + d;
+    x[i] = rOut * Math.cos(th);
+    y[i] = rOut * Math.sin(th);
+  }
+  return { x, y };
 }
