@@ -12,6 +12,8 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/figtree": "^5.3.1",
     "@phosphor-icons/core": "^2.1.1",
     "fflate": "^0.8.3",
     "three": "^0.187.0",

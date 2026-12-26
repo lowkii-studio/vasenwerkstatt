@@ -11,7 +11,11 @@ import { stability } from './stability';
 const NS = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-export function modelXml(m: Mesh, title: string): string {
+/** Farbe je Dreieck (3MF Materials Extension): `klassen[t]` indiziert `hex`. Nicht benutzte Klassen entfallen. */
+export interface Farbdaten { hex: string[]; klassen: Uint8Array }
+const MNS = 'http://schemas.microsoft.com/3dmanufacturing/material/2015/02';
+
+export function modelXml(m: Mesh, title: string, f?: Farbdaten): string {
   const P = m.positions, T = m.indices;
   const v: string[] = [];
   // Bruchteil eines Netzschritts verdrehen: Bambu Studio prüft mit Strahlen bei 0/45/90°, die sonst genau durch
@@ -22,10 +26,18 @@ export function modelXml(m: Mesh, title: string): string {
     v.push(`<vertex x="${(c * x - s * y).toFixed(3)}" y="${(s * x + c * y).toFixed(3)}" z="${P[i + 2]!.toFixed(3)}"/>`);
   }
   const t: string[] = [];
-  for (let i = 0; i < T.length; i += 3) t.push(`<triangle v1="${T[i]}" v2="${T[i + 1]}" v3="${T[i + 2]}"/>`);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="de-DE" xmlns="${NS}">` +
+  let colors = '', objPid = '';
+  if (f) {
+    if (f.klassen.length !== T.length / 3) throw new Error('Farbklassen passen nicht zum Netz.');
+    const used = [...new Set(f.klassen)].sort((x, y) => x - y), idx = new Map(used.map((c, i) => [c, i]));
+    for (const c of used) if (!/^#[0-9a-f]{6}$/i.test(f.hex[c] ?? '')) throw new Error('Ungültige Farbe für die mehrfarbige Datei.');
+    colors = `<m:colorgroup id="2">${used.map((c) => `<m:color color="${f.hex[c]!.toUpperCase()}FF"/>`).join('')}</m:colorgroup>`;
+    objPid = ' pid="2" pindex="0"';
+    for (let i = 0; i < T.length; i += 3) t.push(`<triangle v1="${T[i]}" v2="${T[i + 1]}" v3="${T[i + 2]}" pid="2" p1="${idx.get(f.klassen[i / 3]!)}"/>`);
+  } else for (let i = 0; i < T.length; i += 3) t.push(`<triangle v1="${T[i]}" v2="${T[i + 1]}" v3="${T[i + 2]}"/>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="de-DE" xmlns="${NS}"${f ? ` xmlns:m="${MNS}"` : ''}>` +
     `<metadata name="Title">${esc(title)}</metadata><metadata name="Application">Vasenwerkstatt · lowkii studio</metadata>` +
-    `<resources><object id="1" type="model"><mesh><vertices>${v.join('')}</vertices><triangles>${t.join('')}</triangles></mesh></object></resources>` +
+    `<resources>${colors}<object id="1" type="model"${objPid}><mesh><vertices>${v.join('')}</vertices><triangles>${t.join('')}</triangles></mesh></object></resources>` +
     `<build><item objectid="1"/></build></model>`;
 }
 
@@ -35,11 +47,11 @@ const CONTENT_TYPES = '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="htt
 const RELS = '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
   '<Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>';
 
-export function build3mf(m: Mesh, title: string): Uint8Array {
+export function build3mf(m: Mesh, title: string, f?: Farbdaten): Uint8Array {
   return zipSync({
     '[Content_Types].xml': strToU8(CONTENT_TYPES),
     '_rels/.rels': strToU8(RELS),
-    '3D/3dmodel.model': strToU8(modelXml(m, title)),
+    '3D/3dmodel.model': strToU8(modelXml(m, title, f)),
   });
 }
 
@@ -49,8 +61,8 @@ export function slug(name: string): string {
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'vase';
 }
 
-export function fileName(p: VaseParams, templateName: string): string {
-  const width = Math.round(2 * makeProfile(p.profile).maxR);
+export function fileName(p: VaseParams, templateName: string, measuredWidth?: number): string {
+  const width = Math.round(measuredWidth ?? 2 * makeProfile(p.profile).maxR);
   return `vase-${slug(templateName)}-${Math.round(p.H)}x${width}.3mf`;
 }
 
@@ -73,5 +85,5 @@ export function exportThreeMF(p: VaseParams, templateName = 'eigene Form'): Expo
   try { assertWatertightSolid(mesh); } catch (e) {
     throw new Error(`Das hätte nicht passieren dürfen: ${(e as Error).message}. Bitte den Entwurf sichern und melden.`);
   }
-  return { bytes: build3mf(mesh, `Vase ${templateName}`), filename: fileName(p, templateName) };
+  return { bytes: build3mf(mesh, `Vase ${templateName}`), filename: fileName(p, templateName, p.body ? Math.max(size[0]!, size[1]!) : undefined) };
 }

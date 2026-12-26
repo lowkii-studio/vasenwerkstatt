@@ -5,6 +5,7 @@ import {
   PROFILE_POINTS_MAX, PROFILE_POINTS_MIN, R_MAX, R_MIN, SURFACE_DENSITY_MAX, SURFACE_DENSITY_MIN,
   SURFACE_DEPTH_MAX, SURFACE_DEPTH_MIN, WALLS_MAX, WALLS_MIN,
 } from './constants';
+import type { BodySpec } from './body';
 import type { PatternSpec } from './pattern';
 import { ACTIVE_SURFACE_KINDS, type SurfaceSpec } from './surface';
 
@@ -62,6 +63,7 @@ export const vaseParamsSchema = z
 export type VaseParams = Omit<z.infer<typeof vaseParamsSchema>, 'pattern' | 'surface'> & {
   pattern: PatternSpec;
   surface?: SurfaceSpec;
+  body?: BodySpec; // nur Wildwuchs; die Vasenwerkstatt setzt es nie
 };
 
 const LABEL: Record<string, string> = {

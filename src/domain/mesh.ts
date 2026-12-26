@@ -4,6 +4,7 @@ import {
   N_THETA_SURFACE_EXPORT, N_THETA_SURFACE_MAX_EXPORT, N_THETA_SURFACE_MAX_PREVIEW,
   N_THETA_SURFACE_PREVIEW, NZ_MAX_EXPORT, NZ_MAX_PREVIEW, NZ_SURFACE_MAX_PREVIEW,
 } from './constants';
+import { axisAt, grundrissCount } from './body';
 import { innerPoints, makeCtx, outerRing, surfaceOuterPoints } from './contour';
 import { floorThickness, patternCount, wallThickness, type VaseParams } from './params';
 
@@ -26,7 +27,7 @@ const gcd = (a: number, b: number): number => { while (b !== 0) { const t = a % 
 /** Höhenringe: 0, c (falls > 0), b, danach gleichmäßig bis genau H. */
 export function zLevels(p: VaseParams, q: Quality): { z: number[]; jb: number } {
   const b = floorThickness(p);
-  const surf = hasSurface(p);
+  const surf = hasSurface(p) || !!p.body; // Wildwuchs-Reliefs brauchen auch in der Vorschau feinere Ringe
   const dz = q === 'export' ? DZ_EXPORT : surf ? DZ_SURFACE_PREVIEW : DZ_PREVIEW;
   const nzMax = q === 'export' ? NZ_MAX_EXPORT : surf ? NZ_SURFACE_MAX_PREVIEW : NZ_MAX_PREVIEW;
   const z = [0];
@@ -38,8 +39,18 @@ export function zLevels(p: VaseParams, q: Quality): { z: number[]; jb: number } 
   return { z, jb };
 }
 
+/** Perioden, die das Netz treffen muss: bei Körperformen kgV aus unten, oben und Rippen (höchstens 512). */
+export function periods(p: VaseParams): number {
+  if (!p.body) return patternCount(p.pattern);
+  const base = p.body.base ?? p.pattern;
+  return [p.body.top ? grundrissCount(p.body.top) : 1, p.body.rippen?.count ?? 1, 2 * (p.body.ruesche?.count ?? 0.5)].reduce((k, n) => {
+    const l = (k * n) / gcd(k, n);
+    return l <= N_THETA_SURFACE_MAX_EXPORT ? l : k;
+  }, grundrissCount(base));
+}
+
 export function thetaCount(p: VaseParams, q: Quality): number {
-  const patK = patternCount(p.pattern);
+  const patK = periods(p);
   if (!hasSurface(p)) {
     const base = q === 'export' ? N_THETA_EXPORT : N_THETA_PREVIEW;
     return Math.ceil(base / patK) * patK;
@@ -53,9 +64,9 @@ export function thetaCount(p: VaseParams, q: Quality): number {
   return n <= nMax ? n : Math.floor(nMax / step) * step;
 }
 
-export function buildMesh(p: VaseParams, q: Quality = 'export'): Mesh {
+/** `N` nur für src/organic (feinere Motive); sonst immer thetaCount. */
+export function buildMesh(p: VaseParams, q: Quality = 'export', N: number = thetaCount(p, q)): Mesh {
   const ctx = makeCtx(p);
-  const N = thetaCount(p, q);
   const w = wallThickness(p), b = floorThickness(p);
   const { z: zOut, jb } = zLevels(p, q);
   const nO = zOut.length, nI = nO - jb;
@@ -68,35 +79,39 @@ export function buildMesh(p: VaseParams, q: Quality = 'export'): Mesh {
   for (let j = 0; j < nO; j++) {
     const ring = outerRing(ctx, zOut[j]!, N);
     const out = surfaceOuterPoints(ctx, ring);
-    for (let i = 0; i < N; i++) pos.set([out.x[i]!, out.y[i]!, zOut[j]!], O(j, i) * 3);
+    for (let i = 0, v = O(j, 0) * 3; i < N; i++, v += 3) { pos[v] = out.x[i]!; pos[v + 1] = out.y[i]!; pos[v + 2] = zOut[j]!; }
     if (j >= jb) {
       const { qx, qy } = innerPoints(ring, w);
-      for (let i = 0; i < N; i++) pos.set([qx[i]!, qy[i]!, zOut[j]!], I(j - jb, i) * 3);
+      for (let i = 0, v = I(j - jb, 0) * 3; i < N; i++, v += 3) { pos[v] = qx[i]!; pos[v + 1] = qy[i]!; pos[v + 2] = zOut[j]!; }
     }
   }
-  pos.set([0, 0, 0], cBot * 3);
-  pos.set([0, 0, b], cIn * 3);
+  pos.set([...axisAt(p.body, 0, p.H), 0], cBot * 3);
+  pos.set([...axisAt(p.body, b / p.H, p.H), b], cIn * 3);
 
-  const tris: number[] = [];
-  const mark = () => tris.length / 3;
+  const tris = new Uint32Array(6 * N * (nO + nI)); // Mäntel 6N(nO−1) + 6N(nI−1), Böden je 3N, Rand 6N
+  let voll = 0;
+  const tri = (a: number, b: number, c: number) => { tris[voll++] = a; tris[voll++] = b; tris[voll++] = c; };
+  const mark = () => voll / 3;
   const s0 = mark();
   for (let j = 0; j < nO - 1; j++) for (let i = 0; i < N; i++) {
-    tris.push(O(j, i), O(j, i + 1), O(j + 1, i + 1), O(j, i), O(j + 1, i + 1), O(j + 1, i));
+    const a = j * N + i, b = j * N + (i + 1 < N ? i + 1 : 0);
+    tri(a, b, b + N); tri(a, b + N, a + N);
   }
   const s1 = mark();
   for (let j = 0; j < nI - 1; j++) for (let i = 0; i < N; i++) {
-    tris.push(I(j, i), I(j + 1, i + 1), I(j, i + 1), I(j, i), I(j + 1, i), I(j + 1, i + 1));
+    const a = (nO + j) * N + i, b = (nO + j) * N + (i + 1 < N ? i + 1 : 0);
+    tri(a, b + N, b); tri(a, a + N, b + N);
   }
   const s2 = mark();
-  for (let i = 0; i < N; i++) tris.push(cBot, O(0, i + 1), O(0, i));
+  for (let i = 0; i < N; i++) tri(cBot, O(0, i + 1), O(0, i));
   const s3 = mark();
-  for (let i = 0; i < N; i++) tris.push(cIn, I(0, i), I(0, i + 1));
+  for (let i = 0; i < N; i++) tri(cIn, I(0, i), I(0, i + 1));
   const s4 = mark();
-  for (let i = 0; i < N; i++) tris.push(O(nO - 1, i), O(nO - 1, i + 1), I(nI - 1, i + 1), O(nO - 1, i), I(nI - 1, i + 1), I(nI - 1, i));
+  for (let i = 0; i < N; i++) { tri(O(nO - 1, i), O(nO - 1, i + 1), I(nI - 1, i + 1)); tri(O(nO - 1, i), I(nI - 1, i + 1), I(nI - 1, i)); }
   const s5 = mark();
 
   return {
-    positions: pos, indices: Uint32Array.from(tris), N, zOut, jb, w, b,
+    positions: pos, indices: tris, N, zOut, jb, w, b,
     ranges: { outer: [s0, s1], inner: [s1, s2], bottom: [s2, s3], innerFloor: [s3, s4], rim: [s4, s5] },
   };
 }
@@ -118,7 +133,8 @@ export function signedVolume(positions: Float64Array, indices: Uint32Array, from
 }
 
 /** Export-Tor (Plan 3.4): wirft bei jedem Fehler, kein Export. */
-export function assertWatertightSolid(m: Pick<Mesh, 'positions' | 'indices'>): void {
+// `euler`: 2 für geschlossene Körper (Vase), 0 für einen beidseitig offenen Schirm, null für Teile mit Durchbrüchen (Sockel).
+export function assertWatertightSolid(m: Pick<Mesh, 'positions' | 'indices'>, euler: number | null = 2): void {
   const { positions: P, indices: T } = m;
   const nv = P.length / 3, F = T.length / 3;
   const directed = new Map<number, number>();
@@ -143,6 +159,6 @@ export function assertWatertightSolid(m: Pick<Mesh, 'positions' | 'indices'>): v
     if (directed.get(v * nv + u) !== 1) throw new Error('Netz ungültig: Kante ohne Gegenkante (Loch)');
   }
   let V = 0; for (const u of used) V += u;
-  if (V - directed.size / 2 + F !== 2) throw new Error('Netz ungültig: Euler-Zahl ≠ 2');
+  if (euler !== null && V - directed.size / 2 + F !== euler) throw new Error(`Netz ungültig: Euler-Zahl ≠ ${euler}`);
   if (!(signedVolume(P, T) > 0)) throw new Error('Netz ungültig: Volumen nicht positiv');
 }

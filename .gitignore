@@ -5,8 +5,22 @@ test-results
 playwright-report
 .DS_Store
 .claude/
+
+# Secrets & Credentials (security-checklist.md §1)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*
+secrets/
+private/
+out/
+
+# Medien & Druckdateien
 docs/media/*.HEIC
 docs/media/*.MOV
 docs/media/*.mov
 docs/media/*.3mf
 docs/media/out/
+__pycache__/

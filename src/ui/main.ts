@@ -27,6 +27,7 @@ import { PATTERNS } from './pattern-config';
 import { SURFACE_CATEGORIES, SURFACE_OPTIONS, SURFACE_SMOOTH, surfaceName, surfaceThumb } from './surface-config';
 import { createEditor } from './profile-editor';
 import { createPreview, type Preview } from './preview3d';
+import { zeichennetz } from './zeichennetz';
 import iconReset from '@phosphor-icons/core/assets/light/crosshair-light.svg?raw';
 import { fitToPurpose, potDefault, purposeIssues, purposeOf, PURPOSES, type PurposeIssue } from '../domain/purposes';
 import { cleanName, decodeFile, decodeHash, encodeFile, encodeHash } from './share';
@@ -310,7 +311,7 @@ function draw(): void {
   root.querySelector('#stage-label')!.textContent = `Vase ${tName}: ${de(p.H)} mm hoch, ${de(width(p))} mm breit, Muster ${PATTERNS.find((x) => x.kind === p.pattern.kind)!.name}${surfTxt}, Drehung ${p.twistDeg}°. Fasst ca. ${de(analysis.capacityMl, 0)} ml.`;
   root.querySelector('#stage-facts')!.innerHTML = `<li>${de(p.H)} mm hoch</li><li>${de(width(p))} mm breit</li><li>ca. ${de(analysis.capacityMl, 0)} ml</li>`;
   showColor();
-  if (preview) { const r = preview.update(analysis.mesh, p.chamfer, root.querySelector('#stage-label')!.textContent!, COLORS.find((c) => c.id === colorId)!.hex); root.querySelector<HTMLElement>('#view3d-legend')!.hidden = !(r.flagged && analysis.support === 'mit-stuetzen'); }
+  if (preview) { const r = preview.update(zeichennetz(analysis.mesh, p.chamfer), root.querySelector('#stage-label')!.textContent!, COLORS.find((c) => c.id === colorId)!.hex); root.querySelector<HTMLElement>('#view3d-legend')!.hidden = !(r.flagged && analysis.support === 'mit-stuetzen'); }
   const keepFocus = focusSelector(document.activeElement);
   root.querySelector('#status')!.innerHTML = statusHtml(analysis, p);
   const ex = root.querySelector('#export-panel');

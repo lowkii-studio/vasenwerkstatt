@@ -2,6 +2,7 @@
 import {
   ALPHA_TARGET_DEG, DENSITY_PLA, DENSITY_WATER, H_MIN, R_MAX, WATER_FILL,
 } from './constants';
+import { axisAt } from './body';
 import { innerPoints, makeCtx, outerRing } from './contour';
 import { buildMesh, innerIdx, outerIdx, type Mesh, type Quality } from './mesh';
 import { wallThickness, type VaseParams } from './params';
@@ -52,10 +53,11 @@ function waterAcc(p: VaseParams, m: Mesh): Acc {
     if (m.zOut[j]! >= zw - 1e-9) break;
     rings.push(Array.from({ length: N }, (_, i) => pt(P, innerIdx(m, j - m.jb, i))));
   }
-  const top = innerPoints(outerRing(makeCtx(p), zw, N), wallThickness(p));
+  const ringW = outerRing(makeCtx(p), zw, N);
+  const top = innerPoints(ringW, wallThickness(p));
   rings.push(Array.from({ length: N }, (_, i) => [top.qx[i]!, top.qy[i]!, zw]));
   const acc = new Acc();
-  const cIn = [0, 0, b], cW = [0, 0, zw];
+  const cIn = [...axisAt(p.body, b / p.H, p.H), b], cW = [ringW.cx, ringW.cy, zw];
   for (let i = 0; i < N; i++) {
     const i1 = (i + 1) % N;
     acc.tri(cIn, rings[0]![i1]!, rings[0]![i]!);
@@ -69,10 +71,20 @@ function waterAcc(p: VaseParams, m: Mesh): Acc {
   return acc;
 }
 
-export function stability(p: VaseParams, m: Mesh): Stability {
-  const P = m.positions, T = m.indices;
+function solid({ positions: P, indices: T }: Mesh): Acc {
   const s = new Acc();
   for (let t = 0; t < T.length / 3; t++) s.tri(pt(P, T[3 * t]!), pt(P, T[3 * t + 1]!), pt(P, T[3 * t + 2]!));
+  return s;
+}
+
+/** `core` (Wildwuchs): Alles außerhalb des glatten Körpers `base` ist nur zum Anteil `fill` gefüllt. */
+export function stability(p: VaseParams, m: Mesh, core?: { base: Mesh; fill: number }): Stability {
+  const P = m.positions;
+  const s = solid(m);
+  if (core) {
+    const b = solid(core.base);
+    for (const k of ['V', 'sx', 'sy', 'sz'] as const) s[k] = b[k] + core.fill * (s[k] - b[k]);
+  }
   const hull = convexHull(Array.from({ length: m.N }, (_, i) => [P[3 * outerIdx(m, 0, i)]!, P[3 * outerIdx(m, 0, i) + 1]!] as [number, number]));
   const ms = s.V * DENSITY_PLA, cxs = s.sx / s.V, cys = s.sy / s.V, czs = s.sz / s.V;
   const w = waterAcc(p, m);
@@ -89,7 +101,7 @@ export const alphaOf = (p: VaseParams, q: Quality = 'preview') => stability(p, b
 
 export type WidenResult =
   | { reachable: true; params: VaseParams; r0Old: number; r0New: number }
-  | { reachable: false; widthMm?: number; heightMm?: number };
+  | { reachable: false; widthMm?: number; heightMm?: number; axisMm?: number };
 
 /** Kleinster Parameterwert in [lo, hi] mit f(x) ≥ target (f steigend); null, wenn selbst hi nicht reicht. */
 function bisectUp(f: (x: number) => number, lo: number, hi: number, target: number): number | null {
@@ -132,8 +144,17 @@ export function widenFootToTarget(p: VaseParams, target = ALPHA_TARGET_DEG): Wid
     for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (alphaOf({ ...p, H: mid }) >= margin) lo = mid; else hi = mid; }
     return lo;
   })();
+  const achse = p.body?.achse;
+  const axis = achse && (() => { // größte Auslenkung, die noch steht
+    const at = (mm: number) => alphaOf({ ...p, body: { ...p.body, achse: { ...achse, mm } } });
+    if (at(0) < margin) return undefined;
+    let lo = 0, hi = achse.mm;
+    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (at(mid) >= margin) lo = mid; else hi = mid; }
+    return Math.floor(Math.abs(lo));
+  })();
   return {
     reachable: false,
+    axisMm: axis,
     widthMm: sW === null ? undefined : Math.ceil(2 * maxR * sW),
     heightMm: lowerH === null ? undefined : Math.floor(lowerH),
   };

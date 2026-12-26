@@ -66,3 +66,13 @@ test('forceFull: ein Strich nur über die Mitte ersetzt die ganze Form (Boden bi
   const r = strokeToProfile(samples, 150, [], 2, true)!;
   expect(r[0]!.t).toBe(0); expect(r[r.length - 1]!.t).toBe(1);
 });
+
+test('größeres Punktbudget bildet Rundungen genauer ab als das Standardbudget', () => {
+  const wave = (z: number) => 40 + 14 * Math.sin((2 * Math.PI * z) / 75); // zwei Wellen: braucht mehr als 8 Punkte
+  const stroke = Array.from({ length: 300 }, (_, i) => { const z = (i * 150) / 299; return { z, r: wave(z) }; });
+  const err = (pts: ProfilePoint[]) => { const p = makeProfile(pts); let e = 0; for (let t = 0.02; t < 0.98; t += 0.01) e = Math.max(e, Math.abs(p.eval(t).r - wave(t * 150))); return e; };
+  const a = strokeToProfile(stroke, 150, [], 2, true)!, b = strokeToProfile(stroke, 150, [], 2, true, 12)!;
+  expect(a.length).toBeLessThanOrEqual(8);
+  expect(b.length).toBeGreaterThan(a.length); expect(b.length).toBeLessThanOrEqual(12);
+  expect(err(b)).toBeLessThan(err(a));
+});

@@ -73,7 +73,7 @@ function enforceSpacing(p: { t: number; r: number }[]): { t: number; r: number }
  * `smooth`: Gauß-σ in Fächern (Regler „ruhig ↔ genau“). `forceFull`: Strich reicht vom Boden bis zum Rand, egal wie weit er gezeichnet wurde.
  */
 export function strokeToProfile(
-  samples: readonly StrokeSample[], H: number, existing: readonly ProfilePoint[], smooth = 2, forceFull = false,
+  samples: readonly StrokeSample[], H: number, existing: readonly ProfilePoint[], smooth = 2, forceFull = false, fullBudget = FULL_BUDGET,
 ): ProfilePoint[] | null {
   if (samples.length < 2) return null;
   const s = samples.map((q) => ({ z: clamp(q.z, 0, H), r: clamp(q.r, R_MIN, R_MAX) }));
@@ -92,7 +92,7 @@ export function strokeToProfile(
   const tS = zmin / H < SNAP ? 0 : zmin / H;
   const tE = zmax / H > 1 - SNAP ? 1 : zmax / H;
   const kept = full ? [] : existing.filter((p) => p.t === 0 || p.t === 1 ? !(p.t >= tS - PROFILE_DT_MIN && p.t <= tE + PROFILE_DT_MIN) : p.t < tS - PROFILE_DT_MIN || p.t > tE + PROFILE_DT_MIN);
-  const budget = full ? FULL_BUDGET : Math.max(2, PROFILE_POINTS_MAX - kept.length);
+  const budget = full ? fullBudget : Math.max(2, PROFILE_POINTS_MAX - kept.length);
 
   let eps = clamp(0.008 * H, 0.3, 1.2);
   let simp = rdp(curve, eps);

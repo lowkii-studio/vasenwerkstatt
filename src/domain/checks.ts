@@ -35,7 +35,19 @@ export function distToPolyline(px: number, py: number, x: ArrayLike<number>, y: 
   return Math.sqrt(best);
 }
 
-function selfIntersects(x: Float64Array, y: Float64Array): boolean {
+/** Läuft der Umriss einmal rundum, ohne je zurückzugehen (vom Punkt cx, cy aus gesehen)? Dann kann er sich nicht schneiden. */
+function laeuftRund(x: Float64Array, y: Float64Array, cx: number, cy: number): boolean {
+  let runden = 0;
+  for (let s = 0; s < x.length; s++) {
+    const t = s + 1 < x.length ? s + 1 : 0, ax = x[s]! - cx, ay = y[s]! - cy, bx = x[t]! - cx, by = y[t]! - cy;
+    if (ax * by - ay * bx <= 0) return false;
+    if (ay < 0 && by >= 0) runden++;
+  }
+  return runden === 1;
+}
+
+function selfIntersects(x: Float64Array, y: Float64Array, cx: number, cy: number): boolean {
+  if (laeuftRund(x, y, cx, cy)) return false;
   const N = x.length;
   const minx = new Float64Array(N), maxx = new Float64Array(N), miny = new Float64Array(N), maxy = new Float64Array(N);
   for (let s = 0; s < N; s++) {
@@ -63,12 +75,18 @@ export function checkRing(ring: Ring, w: number): WallCode[] {
   const { qx, qy } = innerPoints(ring, w);
   const N = ring.N;
   let rmin = Infinity;
-  for (let i = 0; i < N; i++) rmin = Math.min(rmin, Math.hypot(qx[i]!, qy[i]!));
+  for (let i = 0; i < N; i++) rmin = Math.min(rmin, Math.hypot(qx[i]! - ring.cx, qy[i]! - ring.cy));
   if (rmin < INNER_RADIUS_MIN) out.push('hals');
-  if (selfIntersects(qx, qy)) out.push('selbstschnitt');
-  for (let i = 0; i < N; i++) {
-    const d = distToPolyline(qx[i]!, qy[i]!, ring.x, ring.y, (s) => { const k = (s - i + N) % N; return k <= 1 || k >= N - 2; });
-    if (d < w - WALL_DIST_TOL) { out.push('abstand'); break; }
+  if (selfIntersects(qx, qy, ring.cx, ring.cy)) out.push('selbstschnitt');
+  // Abstand jedes Innenpunkts zur Außenkontur. Ist ein Punkt der Kontur weit weg, sind es die nächsten auch: so viele Strecken überspringen.
+  const { x, y } = ring, nah = w - WALL_DIST_TOL;
+  let lang = 0;
+  for (let s = 0; s < N; s++) { const t = s + 1 < N ? s + 1 : 0; lang = Math.max(lang, Math.sqrt((x[t]! - x[s]!) ** 2 + (y[t]! - y[s]!) ** 2)); }
+  suche: for (let i = 0; i < N; i++) for (let k = 2; k < N - 2;) {
+    const s = (i + k) % N, t = s + 1 < N ? s + 1 : 0, px = qx[i]!, py = qy[i]!, weit = Math.sqrt((x[s]! - px) ** 2 + (y[s]! - py) ** 2) - nah;
+    if (weit > lang) { k += Math.floor(weit / lang); continue; }
+    if (Math.sqrt(segDist2(px, py, x[s]!, y[s]!, x[t]!, y[t]!)) < nah) { out.push('abstand'); break suche; }
+    k++;
   }
   return out;
 }
@@ -93,7 +111,7 @@ export type SupportStatus = 'ohne-stuetzen' | 'grenzbereich' | 'mit-stuetzen';
 /** Größter Überhangwinkel (Grad) am Außenmantel (ohne Fase) und am gesamten Innenmantel. */
 export function maxOverhangDeg(m: Mesh, chamfer: number): number {
   const { positions: P, indices: T, ranges } = m;
-  let best = 0;
+  let best = 0; // Sinus des größten Winkels
   const scan = (from: number, to: number, skipFase: boolean) => {
     for (let t = from; t < to; t++) {
       const a = T[3 * t]! * 3, b = T[3 * t + 1]! * 3, c = T[3 * t + 2]! * 3;
@@ -101,15 +119,14 @@ export function maxOverhangDeg(m: Mesh, chamfer: number): number {
       const e1x = P[b]! - P[a]!, e1y = P[b + 1]! - P[a + 1]!, e1z = P[b + 2]! - P[a + 2]!;
       const e2x = P[c]! - P[a]!, e2y = P[c + 1]! - P[a + 1]!, e2z = P[c + 2]! - P[a + 2]!;
       const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
-      const len = Math.hypot(nx, ny, nz);
-      if (len < 1e-12) continue;
-      const beta = Math.asin(Math.min(1, Math.max(0, -nz / len))) * (180 / Math.PI);
-      if (beta > best) best = beta;
+      if (nz >= 0) continue;
+      const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      if (len >= 1e-12 && -nz / len > best) best = -nz / len;
     }
   };
   scan(ranges.outer[0], ranges.outer[1], true);
   scan(ranges.inner[0], ranges.inner[1], false);
-  return best;
+  return Math.asin(Math.min(1, best)) * (180 / Math.PI);
 }
 
 export function supportStatus(maxBeta: number): SupportStatus {
